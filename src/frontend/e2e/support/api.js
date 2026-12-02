@@ -128,10 +128,16 @@ export async function setupApiMock(page, options = {}) {
       externalRequests.push(req.url());
       return route.abort();
     }
+    if (url.pathname === "/api/system/hit" && req.method() === "POST") {
+      return route.fulfill({ status: 204 });
+    }
 
     if (host === "api.e2e.test") {
       const method = req.method();
       const pathname = url.pathname;
+      if (method === "POST" && pathname === "/system/hit") {
+        return route.fulfill({ status: 204 });
+      }
       const queryParams = getQueryParams(req.url());
 
       interceptedRequests.push({

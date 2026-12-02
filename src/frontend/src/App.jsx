@@ -78,6 +78,21 @@ function PageTitlebar({ memberships = [] }) {
   const location = useLocation();
   const pathname = location.pathname;
 
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get("ignore_hits") === "1") {
+      localStorage.setItem("rv_ignore_hits", "1");
+    }
+    if (localStorage.getItem("rv_ignore_hits")) return;
+    const source = params.get("utm_source") || "";
+    fetch("/api/system/hit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: pathname, source }),
+      keepalive: true,
+    }).catch(() => {});
+  }, [pathname, location.search]);
+
   let title = "Kõnede analüüs";
   if (pathname.startsWith("/kohalolek")) {
     title = "Kohaloleku andmed";
