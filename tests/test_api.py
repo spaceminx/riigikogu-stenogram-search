@@ -979,6 +979,30 @@ def test_system_status_metadata_and_stale_warning():
         session.close()
 
 
+def test_system_hit_and_analytics(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANALYTICS_DB_PATH", str(tmp_path / "analytics.db"))
+
+    r1 = client.post(
+        "/system/hit", json={"path": "/kone/123?utm_source=fb_reel", "source": "fb_reel"}
+    )
+    assert r1.status_code == 204
+    r2 = client.post("/system/hit", json={"path": "/kone/123", "source": "fb_reel"})
+    assert r2.status_code == 204
+
+    res = client.get("/system/analytics")
+    assert res.status_code == 200
+    rows = res.json()["rows"]
+    assert len(rows) == 1
+    assert rows[0]["path"] == "/kone/123"
+    assert rows[0]["source"] == "fb_reel"
+    assert rows[0]["count"] == 2
+
+    csv_res = client.get("/system/analytics?format=csv")
+    assert csv_res.status_code == 200
+    assert "hour,path,source,count" in csv_res.text
+    assert "/kone/123,fb_reel,2" in csv_res.text
+
+
 def test_system_status_no_warning_when_session_is_10_days_old():
     from src.api.routes import _STATUS_CACHE
 
