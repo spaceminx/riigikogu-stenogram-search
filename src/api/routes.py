@@ -2420,3 +2420,30 @@ def get_robots():
         media_type="text/plain; charset=utf-8",
         headers={"Cache-Control": "public, max-age=86400"},
     )
+
+
+@router.post("/system/hit", status_code=204)
+def record_page_hit(payload: dict):
+    """Record an anonymous aggregate page-view hit (hour, path, optional utm_source)."""
+    from .analytics import record_hit
+
+    record_hit(str(payload.get("path", "/")), str(payload.get("source", "")))
+    return Response(status_code=204)
+
+
+@router.get("/system/analytics")
+def get_analytics(
+    date_from: str | None = Query(None, alias="from"),
+    date_to: str | None = Query(None, alias="to"),
+    fmt: str = Query("json", alias="format"),
+):
+    """Return hourly anonymous page-view aggregates as JSON or CSV."""
+    from .analytics import query_analytics
+
+    rows = query_analytics(date_from, date_to)
+    if fmt == "csv":
+        lines = ["hour,path,source,count"] + [
+            f"{r['hour']},{r['path']},{r['source']},{r['count']}" for r in rows
+        ]
+        return Response(content="\n".join(lines) + "\n", media_type="text/csv; charset=utf-8")
+    return {"rows": rows}
