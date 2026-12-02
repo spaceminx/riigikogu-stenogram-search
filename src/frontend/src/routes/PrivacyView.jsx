@@ -54,7 +54,9 @@ export function PrivacyView({ onOpenMethodology }) {
           <section>
             <h2 style={{ fontSize: "1.15rem", marginBottom: "0.5rem" }}>Külastajate andmed</h2>
             <p style={{ margin: 0, color: "var(--color-text-muted)" }}>
-              Riigivaade ei kogu külastajate isikuandmeid ega kasuta küpsiseid ega analüütikat.
+              Riigivaade ei kogu külastajate isikuandmeid ega kasuta küpsiseid. Lehevaatamisi
+              loendatakse ainult anonüümsete koondarvudena (tund, leht ja viiteallikas), ilma
+              IP-aadresse või seadmeandmeid salvestamata.
               Brauserisse salvestatakse ainult valitud teema (hele või tume). Veebilehte ja API-t
               vahendavad Vercel ja Cloudflare, kes töötlevad turvalisuse ja töökindluse tagamiseks
               tehnilisi logisid (sh IP-aadressi). Saadikute fotod laaditakse Riigikogu serverist.
