@@ -56,13 +56,12 @@ export function PrivacyView({ onOpenMethodology }) {
             <p style={{ margin: 0, color: "var(--color-text-muted)" }}>
               Riigivaade ei kogu külastajate isikuandmeid ega kasuta küpsiseid. Lehevaatamisi
               loendatakse ainult anonüümsete koondarvudena (tund, leht ja viiteallikas), ilma
-              IP-aadresse või seadmeandmeid salvestamata.
-              Brauserisse salvestatakse ainult valitud teema (hele või tume). Veebilehte ja API-t
-              vahendavad Vercel ja Cloudflare, kes töötlevad turvalisuse ja töökindluse tagamiseks
-              tehnilisi logisid (sh IP-aadressi). Saadikute fotod laaditakse Riigikogu serverist.
-              Kõne video vaatamiseks laaditakse alles sinu klõpsu peale Riigikogu YouTube'i kanali
-              video (youtube-nocookie.com); seejärel saab Google sinu IP-aadressi ja võib salvestada
-              andmeid sinu brauserisse.
+              IP-aadresse või seadmeandmeid salvestamata. Brauserisse salvestatakse ainult valitud
+              teema (hele või tume). Veebilehte ja API-t vahendavad Vercel ja Cloudflare, kes
+              töötlevad turvalisuse ja töökindluse tagamiseks tehnilisi logisid (sh IP-aadressi).
+              Saadikute fotod laaditakse Riigikogu serverist. Kõne video vaatamiseks laaditakse
+              alles sinu klõpsu peale Riigikogu YouTube'i kanali video (youtube-nocookie.com);
+              seejärel saab Google sinu IP-aadressi ja võib salvestada andmeid sinu brauserisse.
             </p>
           </section>
 
