@@ -9,6 +9,7 @@ API documentation is available at:
   - `GET /search?q={query}` — Full-text keyword search across speeches (filters: `speaker_uuid`, `membership`, `faction`, `start_date`, `end_date`, `exclude_chair`, `speech_category`).
   - `GET /search/activity?q={query}` — Keyword frequency grouped by day, week, or month (supports `speaker_uuid`).
   - `GET /search/speakers?q={query}` — Most active speakers for a topic (supports `speaker_uuid`).
+  - The SQL of these three is stopped after 5 seconds (`SEARCH_TIME_LIMIT` in `src/api/search.py`); the answer is then 503 with a detail asking for a narrower query.
 - **MP Profiles & Statistics:**
   - `GET /persons` — List parliament members with optional name search and active status filter.
   - `GET /persons/{uuid}` — Individual MP profile, metadata, and faction history.

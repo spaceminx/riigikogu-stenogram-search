@@ -54,6 +54,7 @@ from src.api.search import (
     normalize_source_url,
     sanitize_query,
     search_by_keyword,
+    search_interrupted,
 )
 from src.api.suggest import get_search_suggestions
 from src.api.votings import (
@@ -383,6 +384,19 @@ def suggest_keywords(
         session.close()
 
 
+def _search_unavailable(exc: OperationalError) -> HTTPException:
+    if search_interrupted(exc):
+        return HTTPException(
+            status_code=503,
+            detail="Otsing võttis liiga kaua aega. Proovi kitsamat päringut, näiteks ajavahemiku "
+            "või fraktsiooniga.",
+        )
+    return HTTPException(
+        status_code=503,
+        detail="Andmebaas või otsingutabelid ei ole initsialiseeritud.",
+    )
+
+
 @router.get("/search")
 def search(
     q: str = Query(..., min_length=1, max_length=1000),
@@ -448,10 +462,7 @@ def search(
             detail=detail,
         ) from e
     except OperationalError as e:
-        raise HTTPException(
-            status_code=503,
-            detail="Andmebaas või otsingutabelid ei ole initsialiseeritud.",
-        ) from e
+        raise _search_unavailable(e) from e
     except SQLAlchemyError as e:
         logger.error("Search query failed for %r: %s", q, e, exc_info=True)
         raise HTTPException(
@@ -516,10 +527,7 @@ def search_activity(
             detail=detail,
         ) from e
     except OperationalError as e:
-        raise HTTPException(
-            status_code=503,
-            detail="Andmebaas või otsingutabelid ei ole initsialiseeritud.",
-        ) from e
+        raise _search_unavailable(e) from e
     except SQLAlchemyError as e:
         logger.error("Search activity query failed for %r: %s", q, e, exc_info=True)
         raise HTTPException(
@@ -578,10 +586,7 @@ def search_speakers(
             detail=detail,
         ) from e
     except OperationalError as e:
-        raise HTTPException(
-            status_code=503,
-            detail="Andmebaas või otsingutabelid ei ole initsialiseeritud.",
-        ) from e
+        raise _search_unavailable(e) from e
     except SQLAlchemyError as e:
         logger.error("Search speakers query failed for %r: %s", q, e, exc_info=True)
         raise HTTPException(

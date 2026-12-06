@@ -172,6 +172,38 @@ def _clean_lemma(lemma: str) -> str:
     return cleaned.lower() if any(c.isalnum() for c in cleaned) else ""
 
 
+# A search whose SQL runs longer than this is stopped and answered with 503: a few broad queries
+# must not hold the one API process for everyone (RV-15 of the 2026-12-05 audit)
+SEARCH_TIME_LIMIT = 5.0
+# How many SQLite VM steps between two looks at the clock
+_PROGRESS_STEPS = 10_000
+
+
+def time_limited_session(seconds: float | None = None):
+    """A session whose SQL is interrupted (OperationalError "interrupted") after `seconds`.
+    Close it with close_time_limited, which takes the limit off the pooled connection."""
+    session = SessionLocal()
+    deadline = time.monotonic() + (SEARCH_TIME_LIMIT if seconds is None else seconds)
+    raw = session.connection().connection.driver_connection
+    raw.set_progress_handler(lambda: int(time.monotonic() > deadline), _PROGRESS_STEPS)
+    session.info["time_limited"] = raw
+    return session
+
+
+def close_time_limited(session) -> None:
+    raw = session.info.pop("time_limited", None)
+    try:
+        if raw is not None:
+            raw.set_progress_handler(None, 0)
+    finally:
+        session.close()
+
+
+def search_interrupted(exc: BaseException) -> bool:
+    """Whether a database error is the time limit stopping a search."""
+    return "interrupted" in str(exc)
+
+
 class LemmatizerUnavailableError(Exception):
     """Raised when lemmatizer is unavailable or returns None during search."""
 
@@ -935,7 +967,7 @@ def search_by_keyword(
     if start_date and end_date and start_date > end_date:
         raise ValueError("Alguskuupäev ei saa olla hilisem kui lõppkuupäev.")
 
-    session = SessionLocal()
+    session = time_limited_session()
 
     try:
         groups = parse_query_groups(query, expand=expand, session=session)
@@ -1110,7 +1142,7 @@ def search_by_keyword(
         return output, total_count
 
     finally:
-        session.close()
+        close_time_limited(session)
 
 
 _ACTIVITY_DENOMINATOR_CACHE: dict = {
@@ -1239,7 +1271,7 @@ def keyword_activity(
     if start_date and end_date and start_date > end_date:
         raise ValueError("Alguskuupäev ei saa olla hilisem kui lõppkuupäev.")
 
-    session = SessionLocal()
+    session = time_limited_session()
     try:
         groups = parse_query_groups(query, expand=expand, session=session)
         if not groups:
@@ -1298,7 +1330,7 @@ def keyword_activity(
             output.append({label: period, "count": cnt, "total": tot, "share": sh})
         return output
     finally:
-        session.close()
+        close_time_limited(session)
 
 
 def get_plenary_session_dates() -> list[str]:
@@ -1599,7 +1631,7 @@ def keyword_top_speakers(
     if start_date and end_date and start_date > end_date:
         raise ValueError("Alguskuupäev ei saa olla hilisem kui lõppkuupäev.")
 
-    session = SessionLocal()
+    session = time_limited_session()
     try:
         groups = parse_query_groups(query, expand=expand, session=session)
         if not groups:
@@ -1666,7 +1698,7 @@ def keyword_top_speakers(
         ]
         return output
     finally:
-        session.close()
+        close_time_limited(session)
 
 
 def get_speech_context(
