@@ -50,7 +50,7 @@ To backfill rich metadata (`external_id`, `ems_id`, `speech_type`, `start_time`,
 > ```bash
 > python scripts/backfill_history.py --start-date 2026-09-01 --end-date <today> --upload
 > ```
-> The current year dataset file in B2 is protected against concurrency conflicts by ETag validation.
+> The script takes the same sync lock as the daily pipeline (`database/.sync.lock`) and stops with "Sync already running" while the pipeline runs, so neither overwrites the other's year file; so do `remove_ignored_sessions.py` and `repair_speaker_uuids.py`. Run them where the pipeline runs (inside the `pipeline` container, or on the host whose `database/` it mounts), or the lock does not see it. The B2 ETag check only catches a change made from another machine: the expected ETag comes from the local `.b2_etags.json`, which the pipeline on the same machine updates.
 
 ## Historical Voting Data Initial Load (One-Off)
 

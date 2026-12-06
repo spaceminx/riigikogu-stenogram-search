@@ -18,6 +18,7 @@ from scripts.fetch_stenograms_api import (
     resolve_speaker_uuid,
     split_speaker_role,
 )
+from src.load.lock import sync_lock
 
 
 def repair_speaker_uuids(
@@ -381,7 +382,7 @@ def repair_speaker_uuids(
     }
 
 
-def main():
+def main(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(
         description="Paranda saadikute rollid, speaker_uuid ja speaker_faction."
     )
@@ -416,15 +417,17 @@ def main():
         help="Töödeldud andmete kaust (vaikimisi data/processed)",
     )
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     is_dry_run = not args.apply or args.dry_run
 
-    repair_speaker_uuids(
-        data_dir=args.data_dir,
-        dry_run=is_dry_run,
-        db_path=args.db,
-        upload=args.upload,
-    )
+    # The daily pipeline writes the same files: never both at once (RV-40 of the 2026-12-05 audit)
+    with sync_lock():
+        repair_speaker_uuids(
+            data_dir=args.data_dir,
+            dry_run=is_dry_run,
+            db_path=args.db,
+            upload=args.upload,
+        )
 
 
 if __name__ == "__main__":
