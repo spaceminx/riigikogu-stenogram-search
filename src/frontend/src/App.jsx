@@ -10,7 +10,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import useSWR from "swr";
-import { fetchMemberships, fetchSystemStatus } from "./lib/api";
+import { fetchMemberships, fetchSystemStatus, recordPageHit } from "./lib/api";
 import { archiveStartYear, visibleMemberships } from "./lib/calendarUtils";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
@@ -85,12 +85,7 @@ function PageTitlebar({ memberships = [] }) {
     }
     if (localStorage.getItem("rv_ignore_hits")) return;
     const source = params.get("utm_source") || "";
-    fetch("/api/system/hit", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path: pathname, source }),
-      keepalive: true,
-    }).catch(() => {});
+    recordPageHit(pathname, source);
   }, [pathname, location.search]);
 
   let title = "Kõnede analüüs";

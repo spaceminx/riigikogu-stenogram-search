@@ -168,6 +168,16 @@ export async function fetchMemberships() {
   return handleResponse(res);
 }
 
+/** An anonymous page-view count (path and utm_source); a lost one does not matter. */
+export function recordPageHit(path, source) {
+  return fetch(`${BASE_URL}/system/hit`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path, source }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
 export async function fetchSystemStatus() {
   const res = await fetch(`${BASE_URL}/system/status`);
   return handleResponse(res);
