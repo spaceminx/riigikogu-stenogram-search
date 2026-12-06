@@ -27,6 +27,9 @@ services:
     image: riigikogu-backend:latest
     profiles:
       - jobs
+    # A job, not the server: the image's health check (GET / on port 8000) does not apply
+    healthcheck:
+      disable: true
     volumes:
       - ./database:/app/database
       - ./data:/app/data

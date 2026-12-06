@@ -34,6 +34,9 @@ The `pipeline` service loads `.env` for baseline configuration and overrides cre
 
 Because the pipeline runs in a separate one-off container (`profiles: ["jobs"]`), Backblaze B2 write credentials never live inside the long-running API backend container.
 
+### Health and uptime
+The backend container's health check (`scripts/healthcheck.py`) calls `GET /` every 30 seconds; after 3 failures in a row it stops the server, and `restart: unless-stopped` starts the container again. From outside, `.github/workflows/uptime.yml` checks `https://api.riigivaade.me/` and `https://www.riigivaade.me/` every 30 minutes; GitHub mails a failed run to the repository owner.
+
 ### Scheduled Cron Job
 The intended server cron command (replacing the old `sync_database.py` cron line):
 ```bash
