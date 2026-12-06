@@ -48,3 +48,5 @@ line-ending = "auto"
 
 [tool.pytest.ini_options]
 pythonpath = [".", "src"]
+# never against a real database (tests/db_guard.py)
+addopts = ["-p", "tests.db_guard"]
