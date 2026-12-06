@@ -169,7 +169,9 @@ export function resolveOgMetadata(routeType, id, data) {
       description,
       url: `${base}/saadik/${id}`,
       type: "profile",
-      image: data?.photo_url || null,
+      // The site's own image, not the member's photo: link cards keep a copy of the image, and
+      // the Riigikogu photo terms do not allow passing copies on (README; audit RV-18)
+      image: null,
     };
   }
 

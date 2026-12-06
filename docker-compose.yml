@@ -1,3 +1,11 @@
+# Each container keeps at most 3 log files of 10 MB (Docker's json-file driver keeps all by
+# default) (RV-67 of the 2026-12-05 audit)
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   backend:
     build:
@@ -6,13 +14,17 @@ services:
     image: riigikogu-backend:latest
     container_name: riigikogu-backend
     restart: unless-stopped
+    logging: *logging
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
       - ./database:/app/database
-      - ./data:/app/data
+      # The API only reads data/ (memberships, factions): read-only, so code run in this
+      # internet-facing container cannot change the files the pipeline uploads to B2 (RV-60)
+      - ./data:/app/data:ro
     environment:
       - PYTHONUNBUFFERED=1
+    # Must not hold B2 keys: they belong in .env.pipeline, which only the pipeline loads
     env_file:
       - .env
     deploy:
@@ -27,6 +39,10 @@ services:
     image: riigikogu-backend:latest
     profiles:
       - jobs
+    logging: *logging
+    # A job, not the server: the image's health check (GET / on port 8000) does not apply
+    healthcheck:
+      disable: true
     volumes:
       - ./database:/app/database
       - ./data:/app/data

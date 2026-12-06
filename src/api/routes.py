@@ -1,3 +1,4 @@
+import hmac
 import json
 import logging
 import os
@@ -5,7 +6,8 @@ import time
 from datetime import UTC, date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from pydantic import AfterValidator
 from sqlalchemy import and_, case, exists, func, or_, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
@@ -38,7 +40,7 @@ from src.api.drafts import (
     status_group,
 )
 from src.api.factions import get_factions_overview
-from src.api.roles import load_governments
+from src.api.roles import NO_FACTION, load_governments
 from src.api.search import (
     SPEECH_TYPE_CATEGORIES,
     LemmatizerUnavailableError,
@@ -52,6 +54,7 @@ from src.api.search import (
     normalize_source_url,
     sanitize_query,
     search_by_keyword,
+    search_interrupted,
 )
 from src.api.suggest import get_search_suggestions
 from src.api.votings import (
@@ -60,7 +63,9 @@ from src.api.votings import (
     is_technical_voting,
     is_technical_voting_clause,
 )
+from src.load.data_version import data_version
 from src.load.database import SessionLocal
+from src.load.migrations import MIGRATIONS
 from src.load.models import (
     AgendaItem,
     Attendance,
@@ -108,10 +113,14 @@ def validate_membership(membership: str | None) -> None:
 
 @router.get("/")
 def root():
+    """The health check (Docker HEALTHCHECK, deploy, uptime): the database answers and its
+    schema is the code's. A migration that failed on startup left the new code on the old
+    schema while this stayed green (RV-48 of the 2026-12-05 audit); now it is 503, so the
+    health check restarts the container and the startup tries the migration again."""
     session = SessionLocal()
     try:
         session.execute(text("SELECT id, status FROM speeches LIMIT 1"))
-        return {"status": "ok"}
+        schema = session.execute(text("SELECT max(version) FROM schema_migrations")).scalar()
     except Exception as e:
         logger.error("Healthcheck database query failed: %s", e)
         raise HTTPException(
@@ -120,6 +129,14 @@ def root():
         ) from e
     finally:
         session.close()
+    expected = MIGRATIONS[-1][0]
+    if (schema or "") < expected:
+        logger.error("Database schema is at %s, the code needs %s", schema, expected)
+        raise HTTPException(
+            status_code=503,
+            detail=f"Andmebaasi skeem on vananenud ({schema}, vaja {expected}).",
+        )
+    return {"status": "ok"}
 
 
 @router.get("/memberships")
@@ -380,6 +397,19 @@ def suggest_keywords(
         session.close()
 
 
+def _search_unavailable(exc: OperationalError) -> HTTPException:
+    if search_interrupted(exc):
+        return HTTPException(
+            status_code=503,
+            detail="Otsing võttis liiga kaua aega. Proovi kitsamat päringut, näiteks ajavahemiku "
+            "või fraktsiooniga.",
+        )
+    return HTTPException(
+        status_code=503,
+        detail="Andmebaas või otsingutabelid ei ole initsialiseeritud.",
+    )
+
+
 @router.get("/search")
 def search(
     q: str = Query(..., min_length=1, max_length=1000),
@@ -445,10 +475,7 @@ def search(
             detail=detail,
         ) from e
     except OperationalError as e:
-        raise HTTPException(
-            status_code=503,
-            detail="Andmebaas või otsingutabelid ei ole initsialiseeritud.",
-        ) from e
+        raise _search_unavailable(e) from e
     except SQLAlchemyError as e:
         logger.error("Search query failed for %r: %s", q, e, exc_info=True)
         raise HTTPException(
@@ -513,10 +540,7 @@ def search_activity(
             detail=detail,
         ) from e
     except OperationalError as e:
-        raise HTTPException(
-            status_code=503,
-            detail="Andmebaas või otsingutabelid ei ole initsialiseeritud.",
-        ) from e
+        raise _search_unavailable(e) from e
     except SQLAlchemyError as e:
         logger.error("Search activity query failed for %r: %s", q, e, exc_info=True)
         raise HTTPException(
@@ -575,10 +599,7 @@ def search_speakers(
             detail=detail,
         ) from e
     except OperationalError as e:
-        raise HTTPException(
-            status_code=503,
-            detail="Andmebaas või otsingutabelid ei ole initsialiseeritud.",
-        ) from e
+        raise _search_unavailable(e) from e
     except SQLAlchemyError as e:
         logger.error("Search speakers query failed for %r: %s", q, e, exc_info=True)
         raise HTTPException(
@@ -1706,7 +1727,10 @@ def get_voting_detail(voting_uuid: str):
                     majority_pos = "EI_HAALETANUD"
             fac_entry["majority_position"] = majority_pos
 
-        sorted_factions = sorted(faction_map.values(), key=lambda f: (-f["total"], f["faction"]))
+        # Alphabetical, no faction last (RV-93 of the 2026-12-05 audit)
+        sorted_factions = sorted(
+            faction_map.values(), key=lambda f: (f["faction"] == NO_FACTION, f["faction"])
+        )
 
         cf = format_session_source_file(voting.sitting_date, voting.sitting_datetime)
         session_source_file = None
@@ -1772,7 +1796,7 @@ def get_voting_detail(voting_uuid: str):
 _STATUS_CACHE: dict = {
     "data": None,
     "timestamp": 0.0,
-    "last_sync_at": None,
+    "data_version": None,
 }
 _STATUS_CACHE_TTL: float = 300.0
 
@@ -1824,11 +1848,12 @@ def system_status():
         except Exception:
             pass
 
+        version = data_version(session)
         now = time.time()
         cached = _STATUS_CACHE["data"]
         cache_valid = (
             cached is not None
-            and _STATUS_CACHE.get("last_sync_at") == last_sync_at
+            and _STATUS_CACHE.get("data_version") == version
             and (now - _STATUS_CACHE["timestamp"]) < _STATUS_CACHE_TTL
         )
 
@@ -1883,7 +1908,7 @@ def system_status():
                 "latest_session_status": latest_session_status,
             }
             _STATUS_CACHE["timestamp"] = now
-            _STATUS_CACHE["last_sync_at"] = last_sync_at
+            _STATUS_CACHE["data_version"] = version
 
         days_since_latest = None
         if latest_date:
@@ -2280,7 +2305,7 @@ def get_draft_speeches(
         session.close()
 
 
-_SITEMAP_CACHE: dict = {"xml": None, "last_sync_at": object()}
+_SITEMAP_CACHE: dict = {"xml": None, "data_version": object()}
 
 
 def _generate_sitemap_xml(session) -> str:
@@ -2386,21 +2411,15 @@ def _generate_sitemap_xml(session) -> str:
 
 @router.get("/sitemap.xml", response_class=Response)
 def get_sitemap():
-    """Return sitemap.xml cached in-memory and invalidated when last_sync_at changes."""
+    """Return sitemap.xml cached in-memory and invalidated when the data changes."""
     session = SessionLocal()
     try:
-        last_sync = None
-        try:
-            meta_row = session.query(SystemMeta).filter_by(key="last_sync_at").first()
-            if meta_row:
-                last_sync = meta_row.value
-        except Exception:
-            last_sync = None
+        version = data_version(session)
 
-        if _SITEMAP_CACHE["xml"] is None or _SITEMAP_CACHE["last_sync_at"] != last_sync:
+        if _SITEMAP_CACHE["xml"] is None or _SITEMAP_CACHE["data_version"] != version:
             xml_content = _generate_sitemap_xml(session)
             _SITEMAP_CACHE["xml"] = xml_content
-            _SITEMAP_CACHE["last_sync_at"] = last_sync
+            _SITEMAP_CACHE["data_version"] = version
 
         return Response(
             content=_SITEMAP_CACHE["xml"],
@@ -2412,23 +2431,77 @@ def get_sitemap():
         session.close()
 
 
+# Search engines render the site's pages, whose content comes from here, so they may read what a
+# page loads; every answer carries X-Robots-Tag: noindex (main.py), so the API itself is not
+# indexed. Search is closed as /otsing is on www, and so is the page-view counter (Disallow lines
+# first, for crawlers that take the first rule that matches rather than the longest). The SEO
+# crawlers www keeps out are kept out here too (RV-13 of the 2026-12-05 audit).
+API_ROBOTS = """User-agent: AhrefsBot
+User-agent: SemrushBot
+User-agent: MJ12bot
+User-agent: DotBot
+User-agent: BLEXBot
+User-agent: DataForSeoBot
+User-agent: Barkrowler
+User-agent: SeekportBot
+User-agent: serpstatbot
+User-agent: PetalBot
+Disallow: /
+
+User-agent: *
+Disallow: /search
+Disallow: /suggest
+Disallow: /system/hit
+Disallow: /system/analytics
+Allow: /
+"""
+
+
 @router.get("/robots.txt", response_class=Response)
 def get_robots():
-    """The API host is not for crawlers; the site's own robots.txt is served by www."""
+    """What crawlers may read on the API host; the site's own robots.txt is served by www."""
     return Response(
-        content="User-agent: *\nDisallow: /\n",
+        content=API_ROBOTS,
         media_type="text/plain; charset=utf-8",
         headers={"Cache-Control": "public, max-age=86400"},
     )
 
 
+# A hit is {"path": ..., "source": ...}; anything bigger is not one
+HIT_BODY_LIMIT = 1024
+
+
 @router.post("/system/hit", status_code=204)
-def record_page_hit(payload: dict):
+async def record_page_hit(request: Request):
     """Record an anonymous aggregate page-view hit (hour, path, optional utm_source)."""
     from .analytics import record_hit
 
-    record_hit(str(payload.get("path", "/")), str(payload.get("source", "")))
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > HIT_BODY_LIMIT:
+            return Response(status_code=413)
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return Response(status_code=400)
+    if not isinstance(payload, dict):
+        return Response(status_code=400)
+    await run_in_threadpool(
+        record_hit, str(payload.get("path", "/")), str(payload.get("source", ""))
+    )
     return Response(status_code=204)
+
+
+def _analytics_allowed(authorization: str | None) -> None:
+    """The counts are for the site's owner: they need ANALYTICS_TOKEN as a Bearer token, and
+    without the setting there is no such page."""
+    token = os.environ.get("ANALYTICS_TOKEN", "")
+    if not token:
+        raise HTTPException(status_code=404, detail="Not Found")
+    given = (authorization or "").removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(given.encode(), token.encode()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
 
 
 @router.get("/system/analytics")
@@ -2436,14 +2509,14 @@ def get_analytics(
     date_from: str | None = Query(None, alias="from"),
     date_to: str | None = Query(None, alias="to"),
     fmt: str = Query("json", alias="format"),
+    limit: int = Query(10_000, ge=1, le=50_000),
+    authorization: str | None = Header(None),
 ):
-    """Return hourly anonymous page-view aggregates as JSON or CSV."""
-    from .analytics import query_analytics
+    """Return hourly anonymous page-view aggregates as JSON or CSV, newest first."""
+    from .analytics import query_analytics, to_csv
 
-    rows = query_analytics(date_from, date_to)
+    _analytics_allowed(authorization)
+    rows = query_analytics(date_from, date_to, limit=limit)
     if fmt == "csv":
-        lines = ["hour,path,source,count"] + [
-            f"{r['hour']},{r['path']},{r['source']},{r['count']}" for r in rows
-        ]
-        return Response(content="\n".join(lines) + "\n", media_type="text/csv; charset=utf-8")
+        return Response(content=to_csv(rows), media_type="text/csv; charset=utf-8")
     return {"rows": rows}

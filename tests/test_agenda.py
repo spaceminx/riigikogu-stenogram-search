@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+from datetime import UTC
+
 from scripts.agenda_coverage import compute_agenda_coverage, print_coverage_report
 from scripts.fetch_agenda import (
     clean_html,
@@ -1267,3 +1269,29 @@ def test_single_speech_includes_agenda_item_and_draft_uuid():
         )
         session.commit()
         session.close()
+
+
+def test_a_sitting_after_midnight_keeps_its_tallinn_day():
+    """RV-89 of the 2026-12-05 audit: the verbatim's date is a UTC time; its day put a sitting
+    from after midnight on the day before, while its votings had the right one."""
+    from scripts.fetch_stenograms_api import tallinn_date, verbatim_sitting_date
+
+    night = {
+        "date": "2026-03-24T22:48:00.000+00:00",
+        "link": "https://stenogrammid.riigikogu.ee/202603250048",
+    }
+    assert verbatim_sitting_date(night) == "2026-03-25"
+    assert map_verbatim_to_source_file(night) == "2026-03-25_0048.api"
+    # No meeting code: the UTC time turned into Tallinn's, winter +2 and summer +3
+    assert verbatim_sitting_date({"date": "2026-01-14T22:30:00Z"}) == "2026-01-15"
+    assert verbatim_sitting_date({"date": "2026-06-10T21:30:00+00:00"}) == "2026-06-11"
+    assert verbatim_sitting_date({"date": "2026-06-10T20:30:00+00:00"}) == "2026-06-10"
+    assert verbatim_sitting_date({"date": "2026-10-14"}) == "2026-10-14"
+    assert verbatim_sitting_date({}) == ""
+    from datetime import datetime
+
+    # The change days: summer from 29.03.2026 01:00 UTC, winter from 25.10.2026 01:00 UTC
+    assert tallinn_date(datetime(2026, 3, 29, 0, 59, tzinfo=UTC)) == "2026-03-29"
+    assert tallinn_date(datetime(2026, 3, 28, 21, 30, tzinfo=UTC)) == "2026-03-28"
+    assert tallinn_date(datetime(2026, 3, 29, 21, 30, tzinfo=UTC)) == "2026-03-30"
+    assert tallinn_date(datetime(2026, 10, 25, 21, 30, tzinfo=UTC)) == "2026-10-25"

@@ -351,16 +351,10 @@
   white-space: nowrap;
 }
 
-.att-metric-small-sample {
-  opacity: 0.75;
-}
-
+/* A small sample is marked by the "vähe andmeid" note, not by fading: faded text fell to
+   2.6:1 contrast (RV-53 of the 2026-12-05 audit) */
 .att-metric-small-sample .att-metric-main {
   color: var(--color-text-muted);
-}
-
-.att-row-small-sample {
-  opacity: 0.8;
 }
 
 .attendance-page-intro {

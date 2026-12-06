@@ -17,6 +17,7 @@ from config import IGNORED_VERBATIMS, OUTPUT_DIR_PROCESSED
 from scripts.backfill_history import write_year_file_atomic
 from scripts.upload_to_b2 import upload_to_b2
 from src.load.database import SessionLocal
+from src.load.lock import sync_lock
 from src.load.models import Speech, SpeechAlias, SpeechTerm
 
 
@@ -175,7 +176,7 @@ def remove_ignored_sessions(
         session.close()
 
 
-def main():
+def main(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(
         description="Remove ignored sessions (e.g. 202103250048) from JSONL and database."
     )
@@ -188,13 +189,15 @@ def main():
     parser.add_argument(
         "--data-dir", default=OUTPUT_DIR_PROCESSED, help="Processed data directory path"
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    exit_code = remove_ignored_sessions(
-        year=args.year,
-        apply=args.apply,
-        data_dir=args.data_dir,
-    )
+    # The daily pipeline writes the same files: never both at once (RV-40 of the 2026-12-05 audit)
+    with sync_lock():
+        exit_code = remove_ignored_sessions(
+            year=args.year,
+            apply=args.apply,
+            data_dir=args.data_dir,
+        )
     sys.exit(exit_code)
 
 

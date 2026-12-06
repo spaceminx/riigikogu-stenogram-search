@@ -979,9 +979,17 @@ def test_system_status_metadata_and_stale_warning():
         session.close()
 
 
-def test_system_hit_and_analytics(tmp_path, monkeypatch):
-    monkeypatch.setenv("ANALYTICS_DB_PATH", str(tmp_path / "analytics.db"))
+ANALYTICS_AUTH = {"Authorization": "Bearer test-analytics-token"}
 
+
+@pytest.fixture
+def analytics_db(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANALYTICS_DB_PATH", str(tmp_path / "analytics.db"))
+    monkeypatch.setenv("ANALYTICS_TOKEN", "test-analytics-token")
+    return tmp_path / "analytics.db"
+
+
+def test_system_hit_and_analytics(analytics_db):
     r1 = client.post(
         "/system/hit", json={"path": "/kone/123?utm_source=fb_reel", "source": "fb_reel"}
     )
@@ -989,7 +997,7 @@ def test_system_hit_and_analytics(tmp_path, monkeypatch):
     r2 = client.post("/system/hit", json={"path": "/kone/123", "source": "fb_reel"})
     assert r2.status_code == 204
 
-    res = client.get("/system/analytics")
+    res = client.get("/system/analytics", headers=ANALYTICS_AUTH)
     assert res.status_code == 200
     rows = res.json()["rows"]
     assert len(rows) == 1
@@ -997,10 +1005,79 @@ def test_system_hit_and_analytics(tmp_path, monkeypatch):
     assert rows[0]["source"] == "fb_reel"
     assert rows[0]["count"] == 2
 
-    csv_res = client.get("/system/analytics?format=csv")
+    csv_res = client.get("/system/analytics?format=csv", headers=ANALYTICS_AUTH)
     assert csv_res.status_code == 200
     assert "hour,path,source,count" in csv_res.text
     assert "/kone/123,fb_reel,2" in csv_res.text
+
+
+# RV-12 of the 2026-12-05 audit: the public counter must not take any row, the counts are not
+# public, and the CSV must not break into made-up columns or formulas
+
+
+def test_analytics_needs_the_token(analytics_db, monkeypatch):
+    assert client.get("/system/analytics").status_code == 401
+    assert client.get("/system/analytics", headers={"Authorization": "Bearer x"}).status_code == 401
+    monkeypatch.delenv("ANALYTICS_TOKEN")
+    assert client.get("/system/analytics", headers=ANALYTICS_AUTH).status_code == 404
+
+
+def test_hit_counts_only_the_sites_pages(analytics_db):
+    for path in ["/", "/otsing", "/kone/123", "/saadik/abc-def/", "/fraktsioonid"]:
+        client.post("/system/hit", json={"path": path})
+    for path in ["/wp-admin", "/kone/1/2", "/x" * 50, "=HYPERLINK(1),inj", "/kone/a\nfake,row"]:
+        assert client.post("/system/hit", json={"path": path}).status_code == 204
+    client.post("/system/hit", json={"path": "/otsing", "source": "a,b"})
+    rows = client.get("/system/analytics", headers=ANALYTICS_AUTH).json()["rows"]
+    assert sorted((r["path"], r["source"], r["count"]) for r in rows) == [
+        ("/", "", 1),
+        ("/fraktsioonid", "", 1),
+        ("/kone/123", "", 1),
+        ("/otsing", "", 2),
+        ("/saadik/abc-def/", "", 1),
+    ]
+
+
+def test_hit_body_is_limited(analytics_db):
+    big = {"path": "/otsing", "pad": "x" * 2000}
+    assert client.post("/system/hit", json=big).status_code == 413
+    assert client.post("/system/hit", content=b"[1, 2]").status_code == 400
+    assert client.post("/system/hit", content=b"not json").status_code == 400
+    assert client.get("/system/analytics", headers=ANALYTICS_AUTH).json()["rows"] == []
+
+
+def test_new_rows_per_hour_are_limited(analytics_db, monkeypatch):
+    from src.api import analytics
+
+    monkeypatch.setattr(analytics, "MAX_NEW_ROWS_PER_HOUR", 3)
+    for i in range(5):
+        analytics.record_hit(f"/kone/{i}")
+    assert analytics.record_hit("/kone/0")  # a row already there still counts
+    rows = analytics.query_analytics()
+    assert sorted((r["path"], r["count"]) for r in rows) == [
+        ("/kone/0", 2),
+        ("/kone/1", 1),
+        ("/kone/2", 1),
+    ]
+    assert len(analytics.query_analytics(limit=2)) == 2
+
+
+def test_analytics_csv_is_quoted_and_has_no_formulas():
+    import csv
+    import io
+
+    from src.api.analytics import to_csv
+
+    rows = [
+        {"hour": "2026-12-06T10", "path": "/a,b", "source": "=HYPERLINK(1)", "count": 1},
+        {"hour": "2026-12-06T10", "path": "/c\nfake,row", "source": "@x", "count": 2},
+    ]
+    parsed = list(csv.reader(io.StringIO(to_csv(rows))))
+    assert parsed == [
+        ["hour", "path", "source", "count"],
+        ["2026-12-06T10", "/a,b", "'=HYPERLINK(1)", "1"],
+        ["2026-12-06T10", "/c\nfake,row", "'@x", "2"],
+    ]
 
 
 def test_system_status_no_warning_when_session_is_10_days_old():
@@ -1072,7 +1149,7 @@ def test_system_status_and_overview_cache_invalidates_on_last_sync_at():
 
         ov1 = get_dashboard_overview()
         assert _OVERVIEW_CACHE["data"] is not None
-        assert _OVERVIEW_CACHE["last_sync_at"] == now_iso
+        assert _OVERVIEW_CACHE["data_version"].endswith(f"|{now_iso}")
 
         # Add a new speech behind the scenes
         session = SessionLocal()
@@ -1108,10 +1185,10 @@ def test_system_status_and_overview_cache_invalidates_on_last_sync_at():
         # Both caches should invalidate and recompute!
         res3 = client.get("/system/status").json()
         assert res3["totals"]["speeches"] == init_speeches + 1
-        assert _STATUS_CACHE["last_sync_at"] == new_sync_iso
+        assert _STATUS_CACHE["data_version"].endswith(f"|{new_sync_iso}")
 
         _ov3 = get_dashboard_overview()
-        assert _OVERVIEW_CACHE["last_sync_at"] == new_sync_iso
+        assert _OVERVIEW_CACHE["data_version"].endswith(f"|{new_sync_iso}")
 
     finally:
         session = SessionLocal()
@@ -2291,3 +2368,27 @@ def test_next_membership_simulation(monkeypatch):
                 f.write(old_content)
         elif os.path.exists(memberships_file):
             os.remove(memberships_file)
+
+
+def test_the_health_check_fails_while_the_schema_lags_the_code():
+    """RV-48 of the 2026-12-05 audit: a migration that failed on startup left / green."""
+    from sqlalchemy import text as sql
+
+    from src.load.migrations import MIGRATIONS
+
+    latest = MIGRATIONS[-1]
+    assert client.get("/").status_code == 200
+    session = SessionLocal()
+    try:
+        session.execute(sql("DELETE FROM schema_migrations WHERE version = :v"), {"v": latest[0]})
+        session.commit()
+        res = client.get("/")
+        assert res.status_code == 503 and "skeem" in res.json()["detail"]
+    finally:
+        session.execute(
+            sql("INSERT INTO schema_migrations (version, name, applied_at) VALUES (:v, :n, 'x')"),
+            {"v": latest[0], "n": latest[1]},
+        )
+        session.commit()
+        session.close()
+    assert client.get("/").status_code == 200

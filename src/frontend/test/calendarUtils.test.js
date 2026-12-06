@@ -241,3 +241,33 @@ describe("date range inside a membership", () => {
     });
   });
 });
+
+describe("today in Tallinn (RV-57)", () => {
+  it("is the Tallinn date whatever the reader's zone", async () => {
+    const { tallinnToday, visibleMemberships } = await import("../src/lib/calendarUtils.js");
+    // 00:30 in Tallinn on the first day of a new membership is still the day before in UTC
+    const justAfterMidnight = new Date("2027-04-05T21:30:00Z");
+    assert.equal(tallinnToday(justAfterMidnight), "2027-04-06");
+    const api = [
+      { id: 16, number: 16, start_date: "2027-04-06" },
+      { id: 15, number: 15, start_date: "2023-04-10" },
+    ];
+    assert.deepEqual(
+      visibleMemberships(api, justAfterMidnight).map((m) => m.id),
+      [16, 15]
+    );
+  });
+
+  it("shows the update time in Tallinn time", async () => {
+    const { createServer } = await import("vite");
+    const server = await createServer({ server: { middlewareMode: true }, appType: "custom" });
+    try {
+      const { formatSyncTime } = await server.ssrLoadModule("src/lib/formatters.jsx");
+      assert.equal(formatSyncTime("2026-12-05T04:10:00+00:00"), "05.12.2026 06:10");
+      assert.equal(formatSyncTime("2026-07-05T21:10:00Z"), "06.07.2026 00:10");
+      assert.equal(formatSyncTime("nope"), "");
+    } finally {
+      await server.close();
+    }
+  });
+});

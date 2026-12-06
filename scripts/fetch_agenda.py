@@ -21,7 +21,7 @@ import requests
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from config import OUTPUT_DIR_PROCESSED, UNEDITED_REFETCH_DAYS
-from scripts.fetch_stenograms_api import clean_html, get_month_ranges
+from scripts.fetch_stenograms_api import clean_html, get_month_ranges, verbatim_sitting_date
 from src.api.votings import format_session_source_file
 from src.fetch_models import (
     AgendaPlenary,
@@ -118,8 +118,7 @@ def is_valid_uuid(val: str | None) -> bool:
 
 def map_verbatim_to_source_file(verbatim: dict) -> str:
     """Map a verbatim sitting to our source_file name (YYYY-MM-DD_HHMM.api)."""
-    v_date = verbatim.get("date") or ""
-    sitting_date = v_date.split("T")[0] if v_date else ""
+    sitting_date = verbatim_sitting_date(verbatim)  # Tallinn's day, as votings have it (RV-89)
     candidate_time = None
 
     v_link = verbatim.get("link") or ""
@@ -221,6 +220,32 @@ def fetch_api_with_retry(
             )
             time.sleep(2 * attempt)
     return None
+
+
+def drop_unlisted(
+    existing_records: dict[str, dict], agenda_data: dict, start: str, end: str
+) -> int:
+    """Remove saved items of sittings in [start, end] that Riigikogu's agenda for that range no
+    longer lists; they stayed with the sitting for good (RV-46 of the 2026-12-05 audit). An
+    answer listing no item at all removes nothing: more likely a fault than an empty month."""
+    listed = {
+        item.get("uuid")
+        for sitting in agenda_data.get("sittings") or []
+        if isinstance(sitting, dict)
+        for item in sitting.get("agendaItems") or []
+        if isinstance(item, dict)
+    }
+    if not listed:
+        return 0
+    gone = [
+        u
+        for u, r in existing_records.items()
+        if start <= (r.get("sitting_date") or "") <= end and u not in listed
+    ]
+    for u in gone:
+        logger.info("Removing agenda item %s: no longer on Riigikogu's agenda", u)
+        del existing_records[u]
+    return len(gone)
 
 
 def load_existing_agenda_items(filepath: Path) -> dict[str, dict]:
@@ -738,6 +763,7 @@ def fetch_agenda_items(
     has_errors = False
     total_added = 0
     total_updated = 0
+    total_removed = 0
 
     for m_start, m_end in month_ranges:
         logger.info("Fetching agenda items and verbatims for %s to %s...", m_start, m_end)
@@ -765,12 +791,14 @@ def fetch_agenda_items(
         )
         total_added += added
         total_updated += updated
+        total_removed += drop_unlisted(existing_records, agenda_data, m_start, m_end)
 
     write_agenda_items_atomic(target_file, existing_records)
     logger.info(
-        "Saved agenda items: %d added, %d updated (total %d records in file)",
+        "Saved agenda items: %d added, %d updated, %d removed (total %d records in file)",
         total_added,
         total_updated,
+        total_removed,
         len(existing_records),
     )
 

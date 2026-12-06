@@ -97,6 +97,7 @@ export async function setupApiMock(page, options = {}) {
   const interceptedRequests = [];
   const errors = [];
   const externalRequests = [];
+  const hits = [];
 
   page.on("pageerror", (err) => {
     errors.push(`Page error: ${err.message}\n${err.stack}`);
@@ -128,15 +129,18 @@ export async function setupApiMock(page, options = {}) {
       externalRequests.push(req.url());
       return route.abort();
     }
-    if (url.pathname === "/api/system/hit" && req.method() === "POST") {
-      return route.fulfill({ status: 204 });
+    if (host !== "api.e2e.test" && url.pathname.endsWith("/system/hit")) {
+      // The API is on its own host; the site's host has no /api (audit RV-11)
+      errors.push(`Page-view hit sent to the site's own host: ${req.url()}`);
+      return route.fulfill({ status: 404 });
     }
 
     if (host === "api.e2e.test") {
       const method = req.method();
       const pathname = url.pathname;
       if (method === "POST" && pathname === "/system/hit") {
-        return route.fulfill({ status: 204 });
+        hits.push(req.postDataJSON());
+        return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } });
       }
       const queryParams = getQueryParams(req.url());
 
@@ -178,6 +182,8 @@ export async function setupApiMock(page, options = {}) {
     interceptedRequests,
     errors,
     externalRequests,
+    /** Bodies of the page-view hits sent to the API, oldest first. */
+    hits,
     /** Query parameters of every request to `pathname`, oldest first. */
     requestsTo(pathname) {
       return interceptedRequests.filter((r) => r.pathname === pathname).map((r) => r.queryParams);

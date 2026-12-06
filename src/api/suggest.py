@@ -1,10 +1,10 @@
-from collections import OrderedDict
-
 from fastapi import HTTPException
 from sqlalchemy import func, or_
 
 from config import STOPWORDS
-from src.load.models import Lemma, Speech, SystemMeta
+from src.api.lru import MISSING, LRUDict
+from src.load.data_version import data_version
+from src.load.models import Lemma, Speech
 from src.transform.lemma_links import get_person_lemmas
 
 _UNSET = object()
@@ -13,34 +13,40 @@ MAX_SUGGESTION_DF_RATIO = 0.20
 SUGGEST_EXCLUDE = {"miski", "miks", "kaasa"}
 
 _SUGGEST_CACHE: dict = {
-    "last_sync_at": _UNSET,
+    "data_version": _UNSET,
     "total_speeches": None,
     "person_lemmas": None,
-    "prefixes": OrderedDict(),
+    # LRUDict: a separate check and read raced with an eviction or a clear in another request
+    # thread and gave a 500 (RV-49 of the 2026-12-05 audit)
+    "prefixes": LRUDict(_CACHE_MAX_SIZE),
 }
 
 
 def clear_suggest_cache() -> None:
     """Clear in-process suggestions cache."""
-    _SUGGEST_CACHE["last_sync_at"] = _UNSET
+    _SUGGEST_CACHE["data_version"] = _UNSET
     _SUGGEST_CACHE["total_speeches"] = None
     _SUGGEST_CACHE["person_lemmas"] = None
     _SUGGEST_CACHE["prefixes"].clear()
 
 
-def _get_last_sync_at(session) -> str | None:
-    try:
-        row = session.query(SystemMeta).filter_by(key="last_sync_at").first()
-        return row.value if row else None
-    except Exception:
-        return None
+def get_prefix_next(prefix: str) -> str | None:
+    """Calculate upper bound for SQLite B-tree range query.
 
-
-def get_prefix_next(prefix: str) -> str:
-    """Calculate upper bound for SQLite B-tree range query."""
+    The bound is the prefix with its last character raised by one. U+D7FF steps over the
+    surrogates (which SQLite cannot encode) to U+E000, and U+10FFFF, the last character,
+    carries to the one before it; a prefix of only U+10FFFF has no bound (None). RV-50 of
+    the 2026-12-05 audit: either character used to raise and answer HTTP 500.
+    """
     if not prefix:
         return ""
-    return prefix[:-1] + chr(ord(prefix[-1]) + 1)
+    head, last = prefix[:-1], ord(prefix[-1])
+    if last == 0x10FFFF:
+        return get_prefix_next(head) if head else None
+    nxt = last + 1
+    if 0xD800 <= nxt <= 0xDFFF:
+        nxt = 0xE000
+    return head + chr(nxt)
 
 
 def get_search_suggestions(
@@ -66,26 +72,28 @@ def get_search_suggestions(
     clamped_limit = min(max(1, limit), 20)
     cache_key = (p_lower, clamped_limit)
 
-    last_sync = _get_last_sync_at(session)
-    if _SUGGEST_CACHE["last_sync_at"] != last_sync:
+    version = data_version(session)
+    if _SUGGEST_CACHE["data_version"] != version:
         clear_suggest_cache()
-        _SUGGEST_CACHE["last_sync_at"] = last_sync
+        _SUGGEST_CACHE["data_version"] = version
 
-    if cache_key in _SUGGEST_CACHE["prefixes"]:
-        _SUGGEST_CACHE["prefixes"].move_to_end(cache_key)
-        return [dict(item) for item in _SUGGEST_CACHE["prefixes"][cache_key]]
+    cached = _SUGGEST_CACHE["prefixes"].get(cache_key, MISSING)
+    if cached is not MISSING:
+        return [dict(item) for item in cached]
 
-    if _SUGGEST_CACHE["total_speeches"] is None:
-        _SUGGEST_CACHE["total_speeches"] = session.query(func.count(Speech.id)).scalar() or 0
+    # Read once into locals: a clear in another thread may set the cached value back to None
     total_speeches = _SUGGEST_CACHE["total_speeches"]
+    if total_speeches is None:
+        total_speeches = session.query(func.count(Speech.id)).scalar() or 0
+        _SUGGEST_CACHE["total_speeches"] = total_speeches
 
-    if _SUGGEST_CACHE["person_lemmas"] is None:
-        try:
-            conn = session.connection()
-            _SUGGEST_CACHE["person_lemmas"] = get_person_lemmas(conn=conn)
-        except Exception:
-            _SUGGEST_CACHE["person_lemmas"] = set()
     person_lemmas = _SUGGEST_CACHE["person_lemmas"]
+    if person_lemmas is None:
+        try:
+            person_lemmas = get_person_lemmas(conn=session.connection())
+        except Exception:
+            person_lemmas = set()
+        _SUGGEST_CACHE["person_lemmas"] = person_lemmas
 
     p_next = get_prefix_next(p_lower)
 
@@ -93,7 +101,6 @@ def get_search_suggestions(
     query = (
         session.query(Lemma.lemma, Lemma.df, Lemma.pos)
         .filter(Lemma.lemma >= p_lower)
-        .filter(Lemma.lemma < p_next)
         .filter(Lemma.df.isnot(None))
         .filter(Lemma.df >= 3)
         .filter(
@@ -103,6 +110,9 @@ def get_search_suggestions(
             )
         )
     )
+
+    if p_next is not None:
+        query = query.filter(Lemma.lemma < p_next)
 
     if total_speeches > 0:
         max_df = total_speeches * MAX_SUGGESTION_DF_RATIO
@@ -140,8 +150,6 @@ def get_search_suggestions(
             }
         )
 
-    _SUGGEST_CACHE["prefixes"][cache_key] = results
-    if len(_SUGGEST_CACHE["prefixes"]) > _CACHE_MAX_SIZE:
-        _SUGGEST_CACHE["prefixes"].popitem(last=False)
+    _SUGGEST_CACHE["prefixes"][cache_key] = results  # evicts the oldest past the limit
 
     return results

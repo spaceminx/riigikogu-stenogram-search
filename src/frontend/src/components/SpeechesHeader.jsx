@@ -1,13 +1,16 @@
 import React from "react";
 
-export function SpeechesHeader({ totalCount, sortParam, onSortChange }) {
+export function SpeechesHeader({ totalCount, failed = false, sortParam, onSortChange }) {
   return (
     <div className="chart-header speeches-header-bar">
       <div className="speeches-header-heading">
         <h2 className="speeches-view-title">
           Leitud stenogrammid
-          <span className="results-badge" aria-live="polite">
-            {totalCount.toLocaleString("et-EE")} tk
+          {/* A failed search announces its error, not "0 tk" (RV-53) */}
+          <span className="results-live" aria-live="polite">
+            {!failed && (
+              <span className="results-badge">{totalCount.toLocaleString("et-EE")} tk</span>
+            )}
           </span>
         </h2>
       </div>

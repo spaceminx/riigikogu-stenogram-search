@@ -267,7 +267,9 @@ export function DraftsView({ memberships = [], membershipsLoading = false }) {
         <h2 className="votings-heading">
           Eelnõud
           <span className="results-live" aria-live="polite">
-            {data && <span className="results-badge">{total.toLocaleString("et-EE")} eelnõu</span>}
+            {data && !error && (
+              <span className="results-badge">{total.toLocaleString("et-EE")} eelnõu</span>
+            )}
           </span>
         </h2>
       </div>
@@ -279,7 +281,7 @@ export function DraftsView({ memberships = [], membershipsLoading = false }) {
       )}
 
       {error && (
-        <div className="error-banner">
+        <div className="error-banner" role="alert">
           <div className="error-content">
             <span className="error-icon">!</span>
             <span>{error?.message || "Eelnõude laadimine ebaõnnestus."}</span>

@@ -56,9 +56,12 @@ def government_at(date: str) -> dict[str, Any] | None:
 
 
 def role(faction: str | None, date: str | None) -> str:
-    """Determine role ("coalition", "opposition", or "none") for a faction on a given date.
+    """Determine role ("coalition", "opposition", "none" or "unknown") for a faction on a date.
 
     - "none" for empty faction or "Fraktsiooni mittekuuluvad Riigikogu liikmed".
+    - "unknown" for a date outside every government period in governments.json (before the
+      first): who governed is not recorded, so neither side is claimed (RV-91 of the 2026-12-05
+      audit).
     - "coalition" if the faction was part of the government coalition on that date.
     - "opposition" otherwise.
     """
@@ -80,16 +83,18 @@ def role(faction: str | None, date: str | None) -> str:
                 return "coalition"
             return "opposition"
 
-    return "opposition"
+    return "unknown"
 
 
 def role_expression(faction_col, date_col):
-    """Return a SQLAlchemy CASE expression that evaluates to 'coalition', 'opposition', or 'none'.
+    """Return a SQLAlchemy CASE expression that evaluates to 'coalition', 'opposition', 'none' or
+    'unknown' (no date, or one outside every government period), as role() does.
 
     date_col can be a date string column (e.g. Voting.sitting_date) or func.substr(datetime_col, 1, 10).
     """
     governments = load_governments()
     coalition_whens = []
+    in_a_period = []
     for p in governments:
         p_from = p["from"]
         p_to = p.get("to")
@@ -99,6 +104,7 @@ def role_expression(faction_col, date_col):
             date_cond = date_col >= p_from
 
         coalition_whens.append((and_(date_cond, faction_col.in_(p["coalition"])), "coalition"))
+        in_a_period.append(date_cond)
 
     return case(
         (
@@ -109,6 +115,7 @@ def role_expression(faction_col, date_col):
             ),
             "none",
         ),
+        (or_(date_col.is_(None), ~or_(*in_a_period)), "unknown"),
         *coalition_whens,
         else_="opposition",
     )

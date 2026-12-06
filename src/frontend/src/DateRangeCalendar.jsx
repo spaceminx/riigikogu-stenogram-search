@@ -408,7 +408,7 @@ export default function DateRangeCalendar({
 
   return (
     <div className="date-range-picker" ref={rootRef}>
-      <label className="filter-label" htmlFor="date-range-trigger">
+      <label className="filter-label" id="date-range-label" htmlFor="date-range-trigger">
         Kuupäevad:
       </label>
       <button
@@ -418,10 +418,11 @@ export default function DateRangeCalendar({
         className={`date-range-trigger${value.startDate ? " has-value" : ""}`}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
+        aria-labelledby="date-range-label date-range-value"
         onClick={() => setIsOpen((open) => !open)}
       >
         <CalendarDays aria-hidden="true" />
-        <span>{rangeLabel}</span>
+        <span id="date-range-value">{rangeLabel}</span>
       </button>
       {isOpen && (
         <div

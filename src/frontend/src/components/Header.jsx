@@ -75,19 +75,8 @@ export function Header({
   return (
     <header className="header">
       <Link to="/" className="brand-lockup" aria-label="Riigivaade">
-        <span className="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 40 40">
-            <rect className="brand-tile" width="40" height="40" rx="6" />
-            <path
-              className="brand-comma"
-              d="M14 21a5 5 0 1 1 0 10c0 3.4-2 6-5 7.4l-.9-1.8c1.7-1 2.8-2.6 3.1-4.5A5 5 0 0 1 14 21z"
-            />
-            <path
-              className="brand-comma-editor"
-              d="M27 21a5 5 0 1 1 0 10c0 3.4-2 6-5 7.4l-.9-1.8c1.7-1 2.8-2.6 3.1-4.5A5 5 0 0 1 27 21z"
-            />
-          </svg>
-        </span>
+        {/* The brand mark is one file and is not redrawn (brand book; RV-58) */}
+        <img className="brand-mark" src="/mark.png" alt="" width="36" height="36" />
         <span className="brand-copy">
           <strong>Riigivaade</strong>
           <span>Kõned ja andmed</span>

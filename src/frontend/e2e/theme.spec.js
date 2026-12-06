@@ -66,96 +66,122 @@ test.describe("Theme toggle and contrast check", () => {
     mock.verifyNoErrors();
   });
 
-  test("dark mode key elements pass WCAG AA contrast check (>= 4.5 or >= 3 for large/bold text)", async ({
-    page,
-  }) => {
-    // Set dark theme in localStorage before navigating
-    await page.addInitScript(() => {
-      localStorage.setItem("theme", "dark");
-    });
+  // Both themes and the main pages, not four elements on one dark page (RV-94 of the 2026-12-05
+  // audit). Each selector must exist: a missing one used to skip its assertion silently.
+  const CONTRAST_PAGES = [
+    {
+      path: "/kohalolek",
+      ready: ".attendance-table th",
+      selectors: [
+        "h1",
+        ".page-titlebar span",
+        ".nav-btn:not(.active)",
+        ".nav-btn.active",
+        ".attendance-table th",
+      ],
+    },
+    {
+      path: "/fraktsioonid",
+      ready: ".faction-card-title",
+      selectors: ["h1", ".faction-card-title", ".faction-card-count"],
+    },
+    {
+      path: "/haaletused",
+      ready: ".voting-row-time",
+      selectors: ["h1", ".voting-row-time"],
+    },
+  ];
 
-    const mock = await setupApiMock(page);
+  for (const theme of ["dark", "light"]) {
+    for (const { path, ready, selectors } of CONTRAST_PAGES) {
+      test(`${theme} theme ${path} passes WCAG AA contrast (>= 4.5, or >= 3 for large/bold text)`, async ({
+        page,
+      }) => {
+        await page.addInitScript((t) => {
+          localStorage.setItem("theme", t);
+        }, theme);
 
-    await page.goto("/kohalolek");
-    await page.waitForLoadState("domcontentloaded");
+        const mock = await setupApiMock(page);
 
-    // Wait for html[data-theme="dark"] and disable transitions/animations to prevent timing flakes
-    await page.waitForSelector('html[data-theme="dark"]');
-    await page.addStyleTag({
-      content: "* { transition: none !important; animation: none !important; }",
-    });
+        await page.goto(path);
+        await page.waitForLoadState("domcontentloaded");
 
-    // Helper to evaluate element contrast against its effective background
-    const getElementContrast = async (selector) => {
-      return await page.evaluate((sel) => {
-        const el = document.querySelector(sel);
-        if (!el) return null;
+        // Wait for the theme and disable transitions/animations to prevent timing flakes
+        await page.waitForSelector(`html[data-theme="${theme}"]`);
+        await page.addStyleTag({
+          content: "* { transition: none !important; animation: none !important; }",
+        });
 
-        function getLuminance(r, g, b) {
-          const [rs, gs, bs] = [r, g, b].map((c) => {
-            const s = c / 255;
-            return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-          });
-          return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
-        }
+        // Helper to evaluate element contrast against its effective background
+        const getElementContrast = async (selector) => {
+          return await page.evaluate((sel) => {
+            const el = document.querySelector(sel);
+            if (!el) return null;
 
-        function parseRgb(colorStr) {
-          const m = colorStr.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-          return m ? [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)] : null;
-        }
+            function getLuminance(r, g, b) {
+              const [rs, gs, bs] = [r, g, b].map((c) => {
+                const s = c / 255;
+                return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+              });
+              return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
+            }
 
-        const style = window.getComputedStyle(el);
-        const color = parseRgb(style.color);
-        if (!color) return null;
+            function parseRgb(colorStr) {
+              const m = colorStr.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+              return m ? [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)] : null;
+            }
 
-        // Traverse up to find first non-transparent background
-        let bgEl = el;
-        let bgColor = null;
-        while (bgEl) {
-          const bgStyle = window.getComputedStyle(bgEl);
-          const bg = parseRgb(bgStyle.backgroundColor);
-          if (bg && bgStyle.backgroundColor !== "rgba(0, 0, 0, 0)") {
-            bgColor = bg;
-            break;
-          }
-          bgEl = bgEl.parentElement;
-        }
+            const style = window.getComputedStyle(el);
+            const color = parseRgb(style.color);
+            if (!color) return null;
 
-        if (!bgColor) {
-          bgColor = [15, 23, 42]; // #0f172a dark default
-        }
+            // Traverse up to find first non-transparent background
+            let bgEl = el;
+            let bgColor = null;
+            while (bgEl) {
+              const bgStyle = window.getComputedStyle(bgEl);
+              const bg = parseRgb(bgStyle.backgroundColor);
+              if (bg && bgStyle.backgroundColor !== "rgba(0, 0, 0, 0)") {
+                bgColor = bg;
+                break;
+              }
+              bgEl = bgEl.parentElement;
+            }
 
-        const l1 = getLuminance(...color);
-        const l2 = getLuminance(...bgColor);
-        const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+            if (!bgColor) {
+              // The page ground of each theme: #0f172a dark, white light
+              bgColor =
+                document.documentElement.dataset.theme === "dark" ? [15, 23, 42] : [255, 255, 255];
+            }
 
-        const fontSize = parseFloat(style.fontSize);
-        const isBold = parseInt(style.fontWeight, 10) >= 700 || style.fontWeight === "bold";
-        const isLarge = fontSize >= 24 || (fontSize >= 18.66 && isBold);
+            const l1 = getLuminance(...color);
+            const l2 = getLuminance(...bgColor);
+            const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 
-        return {
-          ratio,
-          isLarge,
-          color: style.color,
-          bgColor,
+            const fontSize = parseFloat(style.fontSize);
+            const isBold = parseInt(style.fontWeight, 10) >= 700 || style.fontWeight === "bold";
+            const isLarge = fontSize >= 24 || (fontSize >= 18.66 && isBold);
+
+            return {
+              ratio,
+              isLarge,
+              color: style.color,
+              bgColor,
+            };
+          }, selector);
         };
-      }, selector);
-    };
 
-    // Every checked element must exist: a missing one used to skip its assertion silently
-    // (the attendance table was measured before it had rendered)
-    await expect(page.locator(".attendance-table th").first()).toBeVisible();
-    for (const selector of [
-      "h1",
-      ".nav-btn:not(.active)",
-      ".nav-btn.active",
-      ".attendance-table th",
-    ]) {
-      const info = await getElementContrast(selector);
-      expect(info, `${selector} on the page`).not.toBeNull();
-      expect(info.ratio, `${selector} contrast`).toBeGreaterThanOrEqual(info.isLarge ? 3.0 : 4.5);
+        await expect(page.locator(ready).first()).toBeVisible();
+        for (const selector of selectors) {
+          const info = await getElementContrast(selector);
+          expect(info, `${selector} on ${path}`).not.toBeNull();
+          expect(info.ratio, `${selector} contrast on ${path} (${theme})`).toBeGreaterThanOrEqual(
+            info.isLarge ? 3.0 : 4.5
+          );
+        }
+
+        mock.verifyNoErrors();
+      });
     }
-
-    mock.verifyNoErrors();
-  });
+  }
 });

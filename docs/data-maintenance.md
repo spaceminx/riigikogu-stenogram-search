@@ -50,7 +50,7 @@ To backfill rich metadata (`external_id`, `ems_id`, `speech_type`, `start_time`,
 > ```bash
 > python scripts/backfill_history.py --start-date 2026-09-01 --end-date <today> --upload
 > ```
-> The current year dataset file in B2 is protected against concurrency conflicts by ETag validation.
+> The script takes the same sync lock as the daily pipeline (`database/.sync.lock`) and stops with "Sync already running" while the pipeline runs, so neither overwrites the other's year file; so do `remove_ignored_sessions.py` and `repair_speaker_uuids.py`. Run them where the pipeline runs (inside the `pipeline` container, or on the host whose `database/` it mounts), or the lock does not see it. The B2 ETag check only catches a change made from another machine: the expected ETag comes from the local `.b2_etags.json`, which the pipeline on the same machine updates.
 
 ## Historical Voting Data Initial Load (One-Off)
 
@@ -159,6 +159,8 @@ Resolves MP UUIDs across speeches in historical JSONL datasets and the SQLite da
    ```bash
    python scripts/repair_speaker_uuids.py --apply --upload --db database/riigikogu.sqlite
    ```
+
+   It also recomputes every saved `speaker_faction` from `factions_map.json`, so run it after the faction periods or the rule change. The day one period ends and the next begins belongs to the one beginning, a short non-affiliated wait before joining a faction to the faction joined (as votes and attendance are booked), and a speech in a minister role has no faction.
 
 ### Ignored Sessions Removal (`remove_ignored_sessions.py`)
 Removes duplicate or ignored session verbatims (e.g. verbatim `202103250048` covering the night of 2021-03-24) from yearly JSONL datasets and the SQLite database:

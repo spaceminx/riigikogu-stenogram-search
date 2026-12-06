@@ -1,0 +1,22 @@
+name: Uptime
+
+# The API and the site seen from outside, every 30 minutes: the container's own health check
+# cannot see a tunnel or DNS outage, and the weekly shape check is too rare (RV-22 of the
+# 2026-12-05 audit). A failed run is mailed to the repository owner by GitHub.
+on:
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    name: API and site answer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: API health
+        run: curl -fsS --retry 3 --retry-all-errors --retry-delay 20 -m 20 https://api.riigivaade.me/
+      - name: Site
+        run: curl -fsS --retry 3 --retry-all-errors --retry-delay 20 -m 20 -o /dev/null https://www.riigivaade.me/

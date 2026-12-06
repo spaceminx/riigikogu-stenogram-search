@@ -24,6 +24,10 @@ jobs:
         with:
           python-version: "3.13"
 
+      # Before anything is installed: no pinned release younger than 7 days (RV-64)
+      - name: Check package age
+        run: python scripts/check_package_age.py requirements-dev.txt
+
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 

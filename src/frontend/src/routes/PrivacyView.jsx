@@ -55,13 +55,16 @@ export function PrivacyView({ onOpenMethodology }) {
             <h2 style={{ fontSize: "1.15rem", marginBottom: "0.5rem" }}>Külastajate andmed</h2>
             <p style={{ margin: 0, color: "var(--color-text-muted)" }}>
               Riigivaade ei kogu külastajate isikuandmeid ega kasuta küpsiseid. Lehevaatamisi
-              loendatakse ainult anonüümsete koondarvudena (tund, leht ja viiteallikas), ilma
-              IP-aadresse või seadmeandmeid salvestamata. Brauserisse salvestatakse ainult valitud
-              teema (hele või tume). Veebilehte ja API-t vahendavad Vercel ja Cloudflare, kes
-              töötlevad turvalisuse ja töökindluse tagamiseks tehnilisi logisid (sh IP-aadressi).
-              Saadikute fotod laaditakse Riigikogu serverist. Kõne video vaatamiseks laaditakse
-              alles sinu klõpsu peale Riigikogu YouTube'i kanali video (youtube-nocookie.com);
-              seejärel saab Google sinu IP-aadressi ja võib salvestada andmeid sinu brauserisse.
+              loendatakse ainult anonüümsete koondarvudena: tund, leht ja lingi utm_source-märgis,
+              kui lingis see on. IP-aadressi, eelmist lehte ega seadmeandmeid ei salvestata.
+              Brauserisse salvestatakse ainult valitud teema (hele või tume) ja, kui avad lingi,
+              mille aadressis on ignore_hits=1, märge, et selle brauseri vaatamisi ei loendata
+              (saidi haldaja enda vaatamiste jaoks). Veebilehte ja API-t vahendavad Vercel ja
+              Cloudflare, kes töötlevad turvalisuse ja töökindluse tagamiseks tehnilisi logisid (sh
+              IP-aadressi). Saadikute fotod laaditakse Riigikogu serverist. Kõne video vaatamiseks
+              laaditakse alles sinu klõpsu peale Riigikogu YouTube'i kanali video
+              (youtube-nocookie.com); seejärel saab Google sinu IP-aadressi ja võib salvestada
+              andmeid sinu brauserisse.
             </p>
           </section>
 
@@ -82,6 +85,55 @@ export function PrivacyView({ onOpenMethodology }) {
               </a>
               . Vigased andmed parandatakse.
             </p>
+          </section>
+
+          {/* GDPR art 14: the members' data is not collected from them (RV-66 of the 2026-12-05
+              audit). A draft for the owner to check; not reviewed by a lawyer */}
+          <section>
+            <h2 style={{ fontSize: "1.15rem", marginBottom: "0.5rem" }}>
+              Õiguslik alus, säilitamine ja sinu õigused
+            </h2>
+            <ul style={{ margin: 0, paddingLeft: "1.25rem", color: "var(--color-text-muted)" }}>
+              <li>
+                Õiguslik alus: Riigikogu liikmete andmeid töödeldakse isikuandmete kaitse üldmääruse
+                artikli 6 lõike 1 punkti f alusel. Õigustatud huvi on parlamendi töö läbipaistvus ja
+                avalikkuse teavitamine.
+              </li>
+              <li>
+                Allikas: andmed pärinevad Riigikogu avaandmetest (api.riigikogu.ee) ja Riigikogu
+                veebilehelt; liikmetelt endilt andmeid ei koguta.
+              </li>
+              <li>
+                Säilitamine: kõned, hääletused ja kohalolek on parlamendi töö arhiiv ja neid
+                hoitakse seni, kuni Riigivaade töötab. Lehevaatamiste koondarvud ei ole isikuandmed.
+                Vercel ja Cloudflare hoiavad tehnilisi logisid oma tingimuste järgi.
+              </li>
+              <li>
+                Sinu õigused: võid küsida, milliseid andmeid sinu kohta avaldatakse, nõuda vigaste
+                andmete parandamist, esitada töötlemise vastu vastuväite ning seaduses ettenähtud
+                juhtudel nõuda töötlemise piiramist või andmete kustutamist. Kirjuta{" "}
+                <a
+                  href={`mailto:${CONTACT_EMAIL}`}
+                  style={{ color: "var(--color-accent)", textDecoration: "underline" }}
+                >
+                  {CONTACT_EMAIL}
+                </a>
+                .
+              </li>
+              <li>
+                Kaebeõigus: kui leiad, et sinu andmeid töödeldakse valesti, võid pöörduda
+                Andmekaitse Inspektsiooni poole (
+                <a
+                  href="https://www.aki.ee"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: "var(--color-accent)", textDecoration: "underline" }}
+                >
+                  www.aki.ee
+                </a>
+                ).
+              </li>
+            </ul>
           </section>
 
           <section>

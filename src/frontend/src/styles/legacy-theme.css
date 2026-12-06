@@ -16,16 +16,6 @@ select {
   text-decoration: none;
 }
 
-.brand-mark {
-  display: grid;
-  place-items: center;
-}
-
-.brand-mark svg {
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 .brand-copy {
   display: grid;
   gap: 2px;

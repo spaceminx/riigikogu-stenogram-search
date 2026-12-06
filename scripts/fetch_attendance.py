@@ -9,7 +9,7 @@ from pathlib import Path
 import requests
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-from config import OUTPUT_DIR_PROCESSED, START_DATE
+from config import OUTPUT_DIR_PROCESSED, START_DATE, records_refresh_from
 from src.fetch_models import (
     UpstreamSchemaError,
     VotingDetail,
@@ -19,16 +19,22 @@ from src.fetch_models import (
 from src.load.loader import classify_sitting_type, upsert_attendance_checks_jsonl
 
 
-def append_attendance_atomic(attendance_file: str, new_records: list[dict]) -> None:
-    """Atomically append new attendance records to attendance.jsonl using a temporary file."""
+def append_attendance_atomic(
+    attendance_file: str, new_records: list[dict], replace_uuid: str | None = None
+) -> None:
+    """Atomically append new attendance records to attendance.jsonl using a temporary file;
+    with `replace_uuid`, the rows saved for that check are dropped first (a refresh)."""
     if not new_records:
         return
     tmp_file = f"{attendance_file}.tmp"
+    needle = f'"voting_uuid": "{replace_uuid}"' if replace_uuid else None
     try:
         with open(tmp_file, "w", encoding="utf-8") as out_f:
             if os.path.exists(attendance_file):
                 with open(attendance_file, encoding="utf-8") as in_f:
                     for line in in_f:
+                        if needle and needle in line:
+                            continue
                         out_f.write(line)
             for rec in new_records:
                 out_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -147,12 +153,15 @@ def fetch_attendance(start_date: str = None, end_date: str = None) -> bool:
     new_checks_count = 0
     new_records_count = 0
     failed_uuids = []
+    refresh_from = records_refresh_from()
 
     for av in attendance_votings:
         uuid = av["uuid"]
         date = av["date"]
 
-        if uuid in existing_uuids:
+        # A saved check is downloaded again while recent: Riigikogu may still correct it
+        refreshing = uuid in existing_uuids
+        if refreshing and (date or "")[:10] < refresh_from:
             continue
 
         voters = []
@@ -194,6 +203,9 @@ def fetch_attendance(start_date: str = None, end_date: str = None) -> bool:
                 )
 
         if not voters:
+            if refreshing:  # the saved rows stay; tried again next run
+                print(f"Warning: Could not refresh attendance check {uuid}, keeping it")
+                continue
             print(f"Error: Could not retrieve voters for attendance check {uuid}")
             failed_uuids.append(uuid)
             continue
@@ -217,7 +229,9 @@ def fetch_attendance(start_date: str = None, end_date: str = None) -> bool:
             }
             check_records.append(record_dict)
 
-        append_attendance_atomic(attendance_file, check_records)
+        append_attendance_atomic(
+            attendance_file, check_records, replace_uuid=uuid if refreshing else None
+        )
         new_checks_count += 1
         new_records_count += len(check_records)
         existing_uuids.add(uuid)

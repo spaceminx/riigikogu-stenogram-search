@@ -26,8 +26,10 @@ from scripts.fetch_stenograms_api import (
     link_speech_aliases,
     load_persons_metadata,
     parse_meeting_speeches,
+    verbatim_sitting_date,
 )
 from scripts.upload_to_b2 import upload_to_b2
+from src.load.lock import sync_lock
 
 
 def get_default_end_date(now: datetime | None = None) -> str:
@@ -370,7 +372,7 @@ def run_backfill(
                 )
                 continue
 
-            v_date = verbatim.get("date", "").split("T")[0]
+            v_date = verbatim_sitting_date(verbatim)  # Tallinn's day (RV-89)
             if not v_date:
                 continue
 
@@ -618,22 +620,28 @@ def parse_args(args: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(args)
 
 
+def main(argv: list[str] | None = None) -> int:
+    cli_args = parse_args(argv)
+    # The daily pipeline writes the same files: never both at once (RV-40 of the 2026-12-05 audit)
+    with sync_lock():
+        if cli_args.upload_only:
+            return 0 if run_upload_only(year=cli_args.year) else 1
+        try:
+            run_backfill(
+                start_date=cli_args.start_date,
+                end_date=cli_args.end_date,
+                year=cli_args.year,
+                dry_run=cli_args.dry_run,
+                limit=cli_args.limit,
+                sleep_delay=cli_args.sleep,
+                upload=cli_args.upload,
+                upload_only=cli_args.upload_only,
+            )
+        except Exception as exc:
+            print(f"Error during backfill: {exc}")
+            return 1
+    return 0
+
+
 if __name__ == "__main__":
-    cli_args = parse_args()
-    if cli_args.upload_only:
-        ok = run_upload_only(year=cli_args.year)
-        sys.exit(0 if ok else 1)
-    try:
-        run_backfill(
-            start_date=cli_args.start_date,
-            end_date=cli_args.end_date,
-            year=cli_args.year,
-            dry_run=cli_args.dry_run,
-            limit=cli_args.limit,
-            sleep_delay=cli_args.sleep,
-            upload=cli_args.upload,
-            upload_only=cli_args.upload_only,
-        )
-    except Exception as exc:
-        print(f"Error during backfill: {exc}")
-        sys.exit(1)
+    sys.exit(main())

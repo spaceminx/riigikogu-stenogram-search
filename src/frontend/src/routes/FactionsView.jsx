@@ -2,7 +2,7 @@ import React, { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import useSWR from "swr";
 import { fetchFactions } from "../lib/api";
-import { formatDate } from "../lib/calendarUtils";
+import { formatDate, tallinnToday } from "../lib/calendarUtils";
 import { formatFactionName } from "../lib/formatters";
 import {
   ROLE_LABELS,
@@ -13,6 +13,7 @@ import {
   getSeatCounts,
   getSeatSegments,
   isFullTerm,
+  SEAT_LABELS,
   sortLeadersFirst,
   splitMembers,
 } from "../lib/factionsUtils";
@@ -128,6 +129,7 @@ function GovernmentSummary({ data, seatCounts }) {
   if (!government) return null;
   const sources = Array.isArray(government.source) ? government.source : [government.source];
   const total = seatCounts.coalition + seatCounts.opposition + seatCounts.none;
+  const seatSegments = getSeatSegments(seatCounts);
 
   return (
     <div className="factions-government">
@@ -154,22 +156,19 @@ function GovernmentSummary({ data, seatCounts }) {
             {seatCounts.none > 0 && `, fraktsiooni mittekuuluvaid ${seatCounts.none}`} · kokku{" "}
             {memberCountText(total)}
           </p>
-          <VoteBar segments={getSeatSegments(seatCounts)} />
-          <div className="att-bar-legend" aria-hidden="true">
-            <span className="att-bar-legend-item">
-              <span className="att-bar-legend-swatch vote-bar-coalition" />
-              Koalitsioon
-            </span>
-            <span className="att-bar-legend-item">
-              <span className="att-bar-legend-swatch vote-bar-opposition" />
-              Opositsioon
-            </span>
-            {seatCounts.none > 0 && (
-              <span className="att-bar-legend-item">
-                <span className="att-bar-legend-swatch vote-bar-nonaligned" />
-                Fraktsiooni mittekuuluvad
+          <VoteBar segments={seatSegments} />
+          <div
+            className="seat-labels"
+            aria-hidden="true"
+            style={{
+              gridTemplateColumns: seatSegments.map((s) => `minmax(0, ${s.value}fr)`).join(" "),
+            }}
+          >
+            {seatSegments.map((segment) => (
+              <span key={segment.key} className={`seat-label seat-label-${segment.key}`}>
+                {SEAT_LABELS[segment.key]} {segment.value}
               </span>
-            )}
+            ))}
           </div>
         </div>
       )}
@@ -185,7 +184,7 @@ export function FactionsView({ memberships = [], membershipsLoading = false }) {
 
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayStr = useMemo(() => tallinnToday(), []);
   const defaultMembership = useMemo(() => {
     if (!memberships || memberships.length === 0) return null;
     const started = memberships.find((m) => m.start_date && m.start_date <= todayStr);
@@ -310,7 +309,7 @@ export function FactionsView({ memberships = [], membershipsLoading = false }) {
       </div>
 
       {error && (
-        <div className="error-banner" style={{ margin: "1rem 0" }}>
+        <div className="error-banner" role="alert" style={{ margin: "1rem 0" }}>
           <div className="error-content">
             <span className="error-icon">!</span>
             <span>{error?.message || "Fraktsioonide andmete laadimine ebaõnnestus."}</span>

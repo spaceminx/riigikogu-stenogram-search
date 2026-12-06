@@ -3,6 +3,14 @@ import os
 from datetime import date, datetime, timedelta
 
 UNEDITED_REFETCH_DAYS = 60
+# Votings and attendance checks this recent are downloaded again on every run and replace what
+# was saved, so Riigikogu's corrections reach the site (RV-46 of the 2026-12-05 audit)
+RECORDS_REFRESH_DAYS = 7
+
+
+def records_refresh_from(now=None) -> str:
+    """First sitting date (YYYY-MM-DD) whose votings and attendance checks are refreshed."""
+    return ((now or datetime.now()) - timedelta(days=RECORDS_REFRESH_DAYS)).strftime("%Y-%m-%d")
 
 
 def active_years(now: datetime | None = None) -> list[str]:

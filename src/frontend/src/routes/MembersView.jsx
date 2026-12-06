@@ -6,6 +6,7 @@ import { fetchFactions } from "../lib/api";
 import { formatFactionName } from "../lib/formatters";
 import { buildMemberRows, filterMemberRows, memberCountText } from "../lib/membersUtils";
 import { usePageMeta } from "../lib/usePageMeta";
+import { tallinnToday } from "../lib/calendarUtils";
 
 const URL_SYNC_MS = 250;
 
@@ -56,7 +57,7 @@ export function MembersView({ memberships = [], membershipsLoading = false }) {
 
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayStr = useMemo(() => tallinnToday(), []);
   const defaultMembership = useMemo(() => {
     if (!memberships || memberships.length === 0) return null;
     const started = memberships.find((m) => m.start_date && m.start_date <= todayStr);
@@ -225,7 +226,7 @@ export function MembersView({ memberships = [], membershipsLoading = false }) {
       </div>
 
       {error && (
-        <div className="error-banner" style={{ margin: "1rem 0" }}>
+        <div className="error-banner" role="alert" style={{ margin: "1rem 0" }}>
           <div className="error-content">
             <span className="error-icon">!</span>
             <span>{error?.message || "Saadikute andmete laadimine ebaõnnestus."}</span>

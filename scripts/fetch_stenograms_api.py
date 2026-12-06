@@ -6,7 +6,7 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import requests
@@ -15,12 +15,14 @@ import requests
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from config import IGNORED_VERBATIMS, OUTPUT_DIR_PROCESSED, START_DATE, UNEDITED_REFETCH_DAYS
+from src.api.factions import _joined_period
 from src.fetch_models import (
     RichMeeting,
     UpstreamSchemaError,
     VerbatimSitting,
     validate_response,
 )
+from src.load.shrink import refuses_shrink
 from src.transform.lemmatizer import lemmatize_text
 
 IGNORED_SPEECH_TYPES = {
@@ -85,6 +87,11 @@ def fetch_rich_meeting_data(meeting_code: str, max_retries: int = 3) -> dict | N
                     endpoint="stenogrammid.riigikogu.ee/api/meeting/{code}",
                     ref=meeting_code,
                 )
+                if not raw_data["stenograph"]["agendaItems"]:
+                    # A sitting always has agenda items: an empty answer is a failed fetch, not
+                    # a sitting to save (as final, when it says EDITED) with no speeches
+                    print(f"Notice: Rich meeting {meeting_code} came with no agenda items.")
+                    return None
                 return raw_data
             if resp.status_code == 429:
                 backoff = 10 * (2 ** (attempt - 1))
@@ -194,13 +201,26 @@ def split_speaker_role(full_name: str) -> tuple[str, str | None]:
     return name, role
 
 
-def get_faction_for_date(faction_map: dict, name: str, date_str: str) -> str | None:
-    """Find member's political faction on a given session date from faction history."""
+def get_faction_for_date(
+    faction_map: dict, name: str, date_str: str, role: str | None = None
+) -> str | None:
+    """Find member's political faction on a given session date from faction history.
+
+    Upstream periods share the day one ends and the next begins; that day belongs to the one
+    beginning, and a short non-affiliated wait before joining a faction to the faction joined,
+    as votes and attendance are booked (src.api.factions.joining_windows). A minister speaks
+    for the government, with no faction, also on the day of the oath (RV-43 of the 2026-12-05
+    audit: the first sitting of a composition had every speaker non-affiliated).
+    """
+    if role and role.strip().lower().endswith("minister"):  # not "Peaministrikandidaat"
+        return None
     history = faction_map.get(name, [])
-    for h in history:
-        if h["start"] <= date_str <= h["end"]:
-            return h["faction"]
-    return None
+    covering = [h for h in history if h["start"] <= date_str <= h["end"]]
+    if not covering:
+        return None
+    period = max(covering, key=lambda h: h["start"])
+    joined = _joined_period(period, history)
+    return (joined or period)["faction"]
 
 
 _logged_name_changes: set[tuple[str, str]] = set()
@@ -493,6 +513,16 @@ def _session_content(speeches: list[dict]) -> list[dict]:
     return [{k: v for k, v in s.items() if k not in _DERIVED_SPEECH_FIELDS} for s in speeches]
 
 
+def _session_in_file(year_str: str, source_file_key: str) -> bool:
+    """Whether the sitting already has speeches in the year file."""
+    out_file = os.path.join(OUTPUT_DIR_PROCESSED, f"{year_str}.jsonl")
+    if not os.path.exists(out_file):
+        return False
+    needle = f'"source_file": "{source_file_key}"'
+    with open(out_file, encoding="utf-8") as f:
+        return any(needle in line for line in f)
+
+
 def save_session_to_jsonl(year_str: str, source_file_key: str, speeches: list[dict]) -> None:
     """Save or update session speeches in yearly JSONL dataset using atomic file writes."""
     out_file = os.path.join(OUTPUT_DIR_PROCESSED, f"{year_str}.jsonl")
@@ -528,6 +558,10 @@ def save_session_to_jsonl(year_str: str, source_file_key: str, speeches: list[di
             else:
                 new_lines.append(line)
 
+        # The old version stays in the file, and so in the database and B2, and is fetched again
+        if refuses_shrink(source_file_key, len(old_speeches), len(speeches), f"{year_str}.jsonl"):
+            return
+
         # Bind previous aliases to preserve permalinks across edits
         link_speech_aliases(old_speeches, speeches)
 
@@ -538,9 +572,16 @@ def save_session_to_jsonl(year_str: str, source_file_key: str, speeches: list[di
             f.writelines(new_lines)
         os.replace(tmp_file, out_file)
     else:
-        with open(out_file, "a", encoding="utf-8") as f:
+        # A new sitting goes in by the same temporary file and replace: appended in place, a run
+        # stopped mid-write left half a sitting, or a broken line that swallowed the next
+        # sitting's first speech (RV-41 of the 2026-12-05 audit)
+        if existing_lines and not existing_lines[-1].endswith("\n"):
+            existing_lines[-1] += "\n"
+        with open(tmp_file, "w", encoding="utf-8") as f:
+            f.writelines(existing_lines)
             for s in speeches:
                 f.write(json.dumps(s, ensure_ascii=False) + "\n")
+        os.replace(tmp_file, out_file)
 
 
 def compute_duration_seconds(start_time_str: str | None, end_time_str: str | None) -> int | None:
@@ -683,7 +724,9 @@ def parse_meeting_speeches(
                     if (speaker_uuid and uuid_to_name_map)
                     else speaker_name
                 )
-                speaker_faction = get_faction_for_date(faction_map, canonical_name, date_formatted)
+                speaker_faction = get_faction_for_date(
+                    faction_map, canonical_name, date_formatted, speaker_role
+                )
 
                 if lemma_cache is not None and raw_text in lemma_cache:
                     lemmas = lemma_cache[raw_text]
@@ -760,7 +803,7 @@ def parse_meeting_speeches(
                         else speaker_name
                     )
                     speaker_faction = get_faction_for_date(
-                        faction_map, canonical_name, date_formatted
+                        faction_map, canonical_name, date_formatted, speaker_role
                     )
 
                     if lemma_cache is not None and raw_text in lemma_cache:
@@ -799,6 +842,47 @@ def parse_meeting_speeches(
     return speeches_to_save, meeting_status
 
 
+def _last_sunday(year: int, month: int) -> int:
+    """The day of the month's last Sunday (March or October: 31 days)."""
+    last = datetime(year, month, 31)
+    return 31 - (last.weekday() + 1) % 7
+
+
+def tallinn_date(moment: datetime) -> str:
+    """The day in Tallinn of an aware time: EET, and EEST from the last Sunday of March to the
+    last Sunday of October at 01:00 UTC (the EU rule, Estonia's since 2002). Worked out here, as
+    the slim image may have no time zone database."""
+    utc = moment.astimezone(UTC).replace(tzinfo=None)
+    summer_from = datetime(utc.year, 3, _last_sunday(utc.year, 3), 1)
+    summer_to = datetime(utc.year, 10, _last_sunday(utc.year, 10), 1)
+    offset = 3 if summer_from <= utc < summer_to else 2
+    return (utc + timedelta(hours=offset)).date().isoformat()
+
+
+def verbatim_sitting_date(verbatim: dict) -> str:
+    """A verbatim's sitting day in Tallinn time, as its votings and agenda have it; "" when it has
+    none. The meeting code (YYYYMMDDHHMM, local time) says it; else the date, a UTC time, is turned
+    into Tallinn's. The date's own day put a sitting from after midnight on the day before
+    (RV-89 of the 2026-12-05 audit)."""
+    link = verbatim.get("link") or ""
+    code = link.rstrip("/").split("/")[-1].split("?")[0]
+    if len(code) == 12 and code.isdigit():
+        try:
+            return datetime.strptime(code[:8], "%Y%m%d").date().isoformat()
+        except ValueError:
+            pass
+    raw = str(verbatim.get("date") or "")
+    if not raw:
+        return ""
+    try:
+        moment = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return raw.split("T")[0]
+    if moment.tzinfo is None:
+        return moment.date().isoformat()
+    return tallinn_date(moment)
+
+
 def process_single_verbatim(
     verbatim: dict,
     faction_map: dict,
@@ -823,11 +907,11 @@ def process_single_verbatim(
             print(f"Skipping ignored verbatim {meeting_code}: {IGNORED_VERBATIMS[meeting_code]}")
             return True
 
-        v_date_str = verbatim.get("date")
+        v_date_str = verbatim_sitting_date(verbatim)
         if not v_date_str:
             return True
 
-        v_dt = datetime.strptime(v_date_str.split("T")[0], "%Y-%m-%d")
+        v_dt = datetime.strptime(v_date_str, "%Y-%m-%d")
         year_str = v_dt.strftime("%Y")
         date_formatted = v_dt.strftime("%Y-%m-%d")
 
@@ -847,6 +931,15 @@ def process_single_verbatim(
         print(f"Processing verbatim: {verbatim.get('title')} ({verbatim.get('date')})")
 
         rich_meeting = fetch_rich_meeting_data(meeting_code)
+        if rich_meeting is None and _session_in_file(year_str, source_file_key):
+            # The saved version came from the rich API (video links, times, speech ids); the
+            # verbatim fallback has none of them, so it would only make it poorer. The sitting
+            # stays unedited in the file, so the retry below and the next run fetch it again.
+            print(
+                f"Warning: Could not fetch rich meeting details for {meeting_code}. "
+                "Keeping the saved version."
+            )
+            return False
         if rich_meeting is None:
             print(
                 f"Warning: Could not fetch rich meeting details for {meeting_code}. "
@@ -1130,10 +1223,10 @@ def fetch_and_process_stenograms(
                 ):
                     continue
 
-                v_date_str = verbatim.get("date")
+                v_date_str = verbatim_sitting_date(verbatim)
                 if v_date_str:
                     try:
-                        v_dt = datetime.strptime(v_date_str.split("T")[0], "%Y-%m-%d")
+                        v_dt = datetime.strptime(v_date_str, "%Y-%m-%d")
                         d_fmt = v_dt.strftime("%Y-%m-%d")
                         t_fmt = "0000"
                         if v_link and len(v_link) >= 4 and v_link[-4:].isdigit():

@@ -17,6 +17,20 @@ export function formatActivityShare(share, decimals = 1) {
 }
 
 /**
+ * Decimals for the share axis: enough that a rare search word's ticks are not all "0%" (RV-55).
+ * The largest share decides: below 0.1% two decimals, below 0.01% three.
+ *
+ * @param {Array<{share?: number|null}>} activity
+ * @returns {number}
+ */
+export function shareAxisDecimals(activity) {
+  const top = Math.max(0, ...(activity || []).map((row) => Number(row?.share) || 0));
+  if (top > 0 && top < 0.0001) return 3;
+  if (top > 0 && top < 0.001) return 2;
+  return 1;
+}
+
+/**
  * Format an MP's speaking time (e.g. "24 h 27 min"). Durations exist only from
  * duration.available_from on, so a person whose speeches all predate it has no known time.
  *

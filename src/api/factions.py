@@ -248,14 +248,9 @@ def build_factions_overview(
                 "members": members,
             }
         )
-    result.sort(
-        key=lambda f: (
-            f["faction"] == NO_FACTION,
-            -f["current_count"],
-            -len(f["members"]),
-            f["faction"],
-        )
-    )
+    # Alphabetical, no faction last: the site's one order (RV-93 of the 2026-12-05 audit); the
+    # site orders by its short names in the same way
+    result.sort(key=lambda f: (f["faction"] == NO_FACTION, f["faction"]))
 
     government = government_at(ref_date)
     return {

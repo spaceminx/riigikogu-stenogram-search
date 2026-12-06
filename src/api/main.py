@@ -24,7 +24,9 @@ async def lifespan(app: FastAPI):
         else:
             logger.info("Schema up to date")
     except Exception as e:
-        logger.warning("Database schema check on startup encountered an issue: %s", e)
+        # The app still starts, to answer what the old schema allows; / answers 503 until the
+        # schema is the code's, so the health check restarts it to try again (RV-48)
+        logger.error("Database schema check on startup failed: %s", e)
     yield
 
 
@@ -48,6 +50,16 @@ async def lemmatizer_unavailable_handler(request: Request, exc: LemmatizerUnavai
         status_code=503,
         content={"detail": "Otsingu keeletöötlus pole hetkel saadaval."},
     )
+
+
+@app.middleware("http")
+async def keep_api_out_of_search_results(request: Request, call_next):
+    """Crawlers may read the API to render the site's pages, but its answers are not pages to
+    index. The sitemap is www's (served through a rewrite), so it is left as it is."""
+    response = await call_next(request)
+    if request.url.path != "/sitemap.xml":
+        response.headers.setdefault("X-Robots-Tag", "noindex")
+    return response
 
 
 allowed_origins = [

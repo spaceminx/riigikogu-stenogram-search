@@ -87,6 +87,8 @@ uv pip compile requirements.in --universal --python-version 3.13 -o requirements
 ```
 Dependabot bumps the pins in `requirements.txt` directly; CI installs the result, so a conflicting bump fails there.
 
+No pin may be younger than 7 days: `uv pip compile` skips younger releases (`[tool.uv.pip] exclude-newer` in `pyproject.toml`), Dependabot waits as long (cooldown), and CI runs `python scripts/check_package_age.py requirements-dev.txt` before it installs anything. A release that must go in sooner, such as a security fix, is listed in `package-age-allow.txt` with the reason, and the line is removed once it is a week old (RV-64 of the 2026-12-05 audit).
+
 ### Frontend Linting & Formatting
 ```bash
 cd src/frontend

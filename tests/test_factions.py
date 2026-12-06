@@ -164,7 +164,8 @@ def test_roles_follow_the_current_government():
     }
 
 
-def test_factions_sorted_by_current_size_with_non_affiliated_last():
+def test_factions_sorted_by_name_with_non_affiliated_last():
+    """RV-93 of the 2026-12-05 audit: alphabetical, not by seats, as on every page."""
     persons = [_person(str(i), f"Nimi{i}", f"Pere{i}") for i in range(6)]
     periods = {
         "0": [{"faction": NO_FACTION, "start": "2023-04-10", "end": "2099-12-31"}],
@@ -176,8 +177,8 @@ def test_factions_sorted_by_current_size_with_non_affiliated_last():
     }
 
     assert [f["faction"] for f in _build(persons, periods)["factions"]] == [
-        REFORM,
         E200,
+        REFORM,
         NO_FACTION,
     ]
 

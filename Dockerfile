@@ -4,7 +4,8 @@ FROM python:3.13-slim@sha256:57b29a7c050c4e679e4bea572e14b3965cf4b5839de2da49d55
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+# Retries and a longer timeout: a dropped download once failed two deploys (RV-61)
+RUN pip install --no-cache-dir --retries 10 --timeout 60 --prefix=/install -r requirements.txt
 
 # Stage 2: Minimal runtime image
 FROM python:3.13-slim@sha256:57b29a7c050c4e679e4bea572e14b3965cf4b5839de2da49d55e49ffc4024f39
@@ -34,8 +35,11 @@ USER appuser
 
 EXPOSE 8000
 
-# urlopen raises on a connection error or an HTTP error status, so no curl (or apt) is needed
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/', timeout=4)"]
+# GET / with the standard library (no curl or apt); after 3 failures in a row it stops the server,
+# so `restart: unless-stopped` starts the container again
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD ["python", "scripts/healthcheck.py"]
 
-CMD ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# No access log: it would keep every request's query string, the search words among them, for as
+# long as the log lives; errors and warnings are still logged (RV-67 of the 2026-12-05 audit)
+CMD ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

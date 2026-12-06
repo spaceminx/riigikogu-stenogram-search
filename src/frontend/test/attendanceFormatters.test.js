@@ -227,3 +227,16 @@ describe("attendanceFormatters", () => {
     });
   });
 });
+
+describe("formatPercent near the ends (RV-55)", () => {
+  it("shows a share that is not whole or nothing as above 99,9% or below 0,1%", async () => {
+    const { formatPercent, formatMetricRatio } = await import("../src/lib/attendanceFormatters.js");
+    assert.equal(formatPercent(99.96), ">99,9%");
+    assert.equal(formatPercent(0.04), "<0,1%");
+    assert.equal(formatPercent(100), "100%");
+    assert.equal(formatPercent(0), "0%");
+    assert.equal(formatPercent(99.94), "99,9%");
+    assert.equal(formatPercent(99.6, 0), ">99%");
+    assert.equal(formatMetricRatio((2499 / 2500) * 100, 2499, 2500), ">99,9% · 2499/2500");
+  });
+});

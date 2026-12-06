@@ -57,7 +57,7 @@ The members of each faction per membership, the seats in the coalition and in op
 ### Also
 
 - **Dashboard** (`/`): example topics, speeches per month, the latest sittings, the most active speakers and a calendar for opening any sitting.
-- **Data and privacy** (`/andmed`): who runs the site, what is collected about visitors, the open data downloads and the impartiality principles. The methodology is available from every page.
+- **Data and privacy** (`/andmed`): who runs the site, what is collected about visitors and on what grounds, and the open data downloads; its impartiality part links to the methodology, which is available from every page.
 
 The data is also published as a monthly open data release on [GitHub Releases](https://github.com/spaceminx/riigikogu-stenogram-search/releases) (see [docs/open-data.md](docs/open-data.md)). The screenshots are made with `node scripts/capture_readme_screenshots.mjs`.
 
@@ -126,3 +126,5 @@ riigikogu-stenogram-search/
 ## License
 
 The code is available under the [MIT License](LICENSE). The data and the screenshots in `docs/images/` are under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), source: Riigikogu.
+
+The name "Riigivaade" and its mark (the icons and images in `src/frontend/public/`: `mark.png`, `favicon.ico`, `apple-touch-icon.png`, `og-image.png`) are not under the MIT or the CC licence. A copy or fork of the code must use a name and mark of its own and must not present itself as Riigivaade.

@@ -17,7 +17,7 @@ from pathlib import Path
 import requests
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
-from config import MEMBERSHIP_DATES, OUTPUT_DIR_PROCESSED, START_DATE
+from config import MEMBERSHIP_DATES, OUTPUT_DIR_PROCESSED, START_DATE, records_refresh_from
 from src.fetch_models import (
     UpstreamSchemaError,
     VotingDetail,
@@ -435,6 +435,8 @@ def fetch_votes(
     existing_by_year: dict[int, dict[str, dict]] = {}
     modified_years = set()
     votings_to_fetch = []
+    refreshing: set[str] = set()  # saved, but recent: their details are downloaded again
+    refresh_from = records_refresh_from()
 
     for v in all_votings_to_check:
         s_date = v.get("sitting_date") or ""
@@ -491,13 +493,22 @@ def fetch_votes(
                 logger.info(
                     "Self-healed sitting fields for voting %s in year %d", v_uuid, target_year
                 )
+            if (v.get("sitting_date") or "") >= refresh_from:
+                refreshing.add(v_uuid)
+                votings_to_fetch.append((v, target_year))
         else:
             votings_to_fetch.append((v, target_year))
 
     logger.info(
-        "Votings already in local files: %d", len(all_votings_to_check) - len(votings_to_fetch)
+        "Votings already in local files: %d",
+        len(all_votings_to_check) - len(votings_to_fetch) + len(refreshing),
     )
-    logger.info("New votings to fetch details for: %d", len(votings_to_fetch))
+    logger.info(
+        "Votings to fetch details for: %d (%d new, %d refreshed)",
+        len(votings_to_fetch),
+        len(votings_to_fetch) - len(refreshing),
+        len(refreshing),
+    )
 
     estimated_seconds = len(votings_to_fetch) * 5.1
     logger.info(
@@ -543,6 +554,9 @@ def fetch_votes(
 
                 detail = fetch_voting_detail(v_uuid)
                 if not detail:
+                    if v_uuid in refreshing:  # the saved record stays; tried again next run
+                        logger.warning("Could not refresh %s, keeping the saved record.", v_uuid)
+                        continue
                     logger.warning("Could not fetch detail for %s, skipping.", v_uuid)
                     failed_uuids.append(v_uuid)
                     continue

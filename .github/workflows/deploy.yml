@@ -15,13 +15,42 @@ permissions:
   contents: read
 
 jobs:
+  # A manual run ships the master commit only if its push CI passed, as the automatic run does
+  # (RV-63 of the 2026-12-05 audit)
+  ci-gate:
+    name: CI passed on master
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - name: Find master's commit and its CI result
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          sha="$(gh api "repos/$REPO/commits/master" --jq .sha)"
+          conclusion="$(gh run list -R "$REPO" --workflow CI --commit "$sha" --event push \
+            --json conclusion --jq '.[0].conclusion // ""')"
+          if [ "$conclusion" != "success" ]; then
+            echo "::error::CI on master ($sha) is '${conclusion:-not run}'. A manual deploy needs a green push CI run."
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
   deploy:
     name: Auto-Deploy to Server
+    needs: ci-gate
     if: >-
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push') ||
-      github.event_name == 'workflow_dispatch'
+      !cancelled() &&
+      ((github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push') ||
+       (github.event_name == 'workflow_dispatch' && needs.ci-gate.result == 'success'))
     runs-on: self-hosted
     timeout-minutes: 60
     steps:
@@ -35,27 +64,51 @@ jobs:
 
       - name: Pull latest code and rebuild Docker
         env:
-          # The commit this CI run tested; empty for a manual run
-          CI_SHA: ${{ github.event.workflow_run.head_sha }}
+          # The commit CI passed: the one this CI run tested, or for a manual run master's
+          # commit that ci-gate found green
+          CI_SHA: ${{ github.event.workflow_run.head_sha || needs.ci-gate.outputs.sha }}
         run: |
           DEPLOY_DIR="${{ secrets.DEPLOY_DIR }}"
           git config --global --add safe.directory "$DEPLOY_DIR"
           cd "$DEPLOY_DIR" || exit 1
+          # The commit the running container was built from: a deploy that fails before the
+          # new container runs puts the checkout back here, so it never claims code that is not
+          # running (the monthly release records it as git_commit). RV-61 of the 2026-12-05 audit
+          PREVIOUS_SHA="$(git rev-parse HEAD)"
           git fetch origin master
-          if [ -n "$CI_SHA" ]; then
-            # Deploy only the commit CI passed. If master has moved on, the newer commit's own
-            # CI run deploys it once it passes; resetting to origin/master here would ship a
-            # commit whose CI may still be running or may fail.
-            if [ "$(git rev-parse origin/master)" != "$CI_SHA" ]; then
-              echo "master is past $CI_SHA; leaving the deploy to the CI run of the newer commit."
-              exit 0
+          if [ -z "$CI_SHA" ]; then
+            echo "Error: no commit with a passed CI run to deploy."
+            exit 1
+          fi
+          # Deploy only the commit CI passed. If master has moved on, the newer commit's own
+          # CI run deploys it once it passes; resetting to origin/master here would ship a
+          # commit whose CI may still be running or may fail.
+          if [ "$(git rev-parse origin/master)" != "$CI_SHA" ]; then
+            echo "master is past $CI_SHA; leaving the deploy to the CI run of the newer commit."
+            exit 0
+          fi
+          git reset --hard "$CI_SHA"
+
+          # Build first, with retries (a network blip once failed two deploys at pip install),
+          # and swap the container only once the image is built
+          built=0
+          for attempt in 1 2 3; do
+            if docker compose build backend; then
+              built=1
+              break
             fi
-            git reset --hard "$CI_SHA"
-          else
-            git reset --hard origin/master
+            echo "Build attempt $attempt failed."
+            if [ "$attempt" -lt 3 ]; then sleep 60; fi
+          done
+          if [ "$built" -ne 1 ]; then
+            echo "Error: the image did not build; the old container keeps running and the checkout goes back to $PREVIOUS_SHA."
+            git reset --hard "$PREVIOUS_SHA"
+            exit 1
           fi
 
-          # Wait for database sync to finish before rebuilding/restarting Docker.
+          # Wait for a database sync to finish right before the container swap, not before the
+          # build: a sync that starts during a long build would hold the database while the new
+          # container migrates it (RV-62 of the 2026-12-05 audit).
           # The pipeline holds a kernel lock (flock) on the file; a file left by a killed run
           # is not locked and does not block the deploy.
           LOCK_FILE="$DEPLOY_DIR/database/.sync.lock"
@@ -75,7 +128,10 @@ jobs:
 
           while lock_held; do
             if [ "$WAITED" -ge "$MAX_WAIT" ]; then
-              echo "Error: Database sync is still running after 45 minutes ($LOCK_FILE). Aborting deploy."
+              # The new image is built and tagged: the checkout stays on its commit, as the
+              # pipeline's next run uses that image; the API container is the old one until the
+              # next deploy
+              echo "Error: Database sync is still running after 45 minutes ($LOCK_FILE). The new image is built, but the old container keeps running."
               exit 1
             fi
 
@@ -84,9 +140,11 @@ jobs:
             WAITED=$((WAITED + INTERVAL))
           done
 
-          docker compose up -d --build
+          docker compose up -d
 
       - name: Verify service health
         run: |
-          curl --retry 10 --retry-delay 3 --retry-all-errors -fsS http://127.0.0.1:8000/
+          # Long enough for a migration a sync held up to be retried: / answers 503 until the
+          # schema is the code's and the container's health check restarts it (RV-48, RV-62)
+          curl --retry 30 --retry-delay 10 --retry-all-errors -fsS http://127.0.0.1:8000/
 

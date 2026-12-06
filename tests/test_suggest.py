@@ -25,6 +25,18 @@ def test_get_prefix_next():
     assert get_prefix_next("ee") == "ef"
     assert get_prefix_next("õp") == "õq"
     assert get_prefix_next("a") == "b"
+    # RV-50: the last character and the one before the surrogates
+    assert get_prefix_next("a\ud7ff") == "a\ue000"
+    assert get_prefix_next("a\U0010ffff") == "b"
+    assert get_prefix_next("\U0010ffff\U0010ffff") is None
+
+
+@pytest.mark.parametrize("prefix", ["a%ED%9F%BF", "a%F4%8F%BF%BF", "%F4%8F%BF%BF%F4%8F%BF%BF"])
+def test_suggest_answers_edge_characters_without_error(prefix):
+    clear_suggest_cache()
+    res = client.get(f"/suggest?prefix={prefix}")
+    assert res.status_code == 200
+    assert isinstance(res.json(), list)
 
 
 def test_suggest_prefix_validation():
@@ -82,7 +94,7 @@ def test_suggest_headers_and_cache_invalidation():
         session.close()
 
     client.get("/suggest?prefix=ee")
-    assert _SUGGEST_CACHE["last_sync_at"] == "2026-10-20T00:00:00"
+    assert _SUGGEST_CACHE["data_version"].endswith("|2026-10-20T00:00:00")
 
 
 def test_suggest_filtering_and_ranking():
@@ -239,6 +251,13 @@ def test_update_lemma_df():
         # Check df updated
         session.refresh(lem)
         assert lem.df >= 4
+
+        # RV-44: its only sitting replaced, the lemma is in no speech and has no df left
+        session.query(SpeechTerm).filter_by(lemma_id=lem_id).delete()
+        session.commit()
+        update_lemma_df()
+        session.refresh(lem)
+        assert lem.df == 0
     finally:
         session.close()
 
@@ -372,3 +391,49 @@ def test_suggest_exclude_ambiguous():
         assert "kaasa" not in terms_kaa
     finally:
         session.close()
+
+
+def test_suggestions_survive_evictions_and_clears_in_other_threads(monkeypatch):
+    """RV-49 of the 2026-12-05 audit: a lookup racing an eviction or a clear gave a 500."""
+    import sys
+    import threading
+
+    import src.api.suggest as suggest
+    from src.api.lru import LRUDict
+
+    monkeypatch.setitem(suggest._SUGGEST_CACHE, "prefixes", LRUDict(4))
+    errors = []
+    stop = threading.Event()
+
+    def ask(n):
+        session = SessionLocal()
+        try:
+            for i in range(60):
+                suggest.get_search_suggestions(
+                    ["õp", "ee", "ka", "ri", "pa", "ma"][(i + n) % 6], session=session
+                )
+        except Exception as err:  # noqa: BLE001
+            errors.append(err)
+        finally:
+            session.close()
+
+    def clear():
+        while not stop.is_set():
+            suggest._SUGGEST_CACHE["total_speeches"] = None
+            suggest._SUGGEST_CACHE["prefixes"].clear()
+
+    old = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        clearer = threading.Thread(target=clear)
+        clearer.start()
+        workers = [threading.Thread(target=ask, args=(n,)) for n in range(8)]
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join()
+        stop.set()
+        clearer.join()
+    finally:
+        sys.setswitchinterval(old)
+    assert errors == []

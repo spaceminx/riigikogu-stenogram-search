@@ -174,23 +174,34 @@ def snapshot_processed_files(source_dir: str, target_dir: str) -> int:
 
 
 def restore_blocked_files_from_snapshot(snapshot_dir: str, processed_dir: str) -> list[str]:
-    """Restore files listed in integrity_report.json blocked_files from snapshot."""
+    """Restore files listed in integrity_report.json blocked_files from snapshot. With no report
+    (the check crashed, timed out or stopped before writing one; the run removed yesterday's),
+    nothing was checked, so every active-year speech file is put back as it was before the run
+    (RV-38 of the 2026-12-05 audit: a truncated EDITED sitting would stay in the database)."""
     report_path = os.path.join(processed_dir, "integrity_report.json")
-    blocked_files: list[str] = []
+    blocked_files: list[str] | None = None
     if os.path.exists(report_path):
         try:
             with open(report_path, encoding="utf-8") as f:
                 report_data = json.load(f)
-            blocked_files = report_data.get("blocked_files", [])
+            blocked_files = list(report_data.get("blocked_files", []))
         except Exception as e:
             print(f"Warning: Could not read integrity report {report_path}: {e}")
+    if blocked_files is None:
+        blocked_files = [f"{yr}.jsonl" for yr in active_years()]
+        print(
+            "Warning: No integrity report: this run's speech files are unchecked and are put "
+            f"back from the snapshot ({', '.join(blocked_files)})."
+        )
 
     restored = []
     for fname in blocked_files:
         snap_file = os.path.join(snapshot_dir, fname)
         target_file = os.path.join(processed_dir, fname)
         if os.path.exists(snap_file):
-            shutil.copy2(snap_file, target_file)
+            # copied beside it and replaced: a stopped copy never leaves half a file (RV-41)
+            shutil.copy2(snap_file, f"{target_file}.tmp")
+            os.replace(f"{target_file}.tmp", target_file)
             restored.append(fname)
             print(f"Notice: Restored blocked file {fname} from snapshot before DB sync.")
         elif os.path.exists(target_file):

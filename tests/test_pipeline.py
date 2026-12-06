@@ -60,6 +60,34 @@ def test_save_session_to_jsonl_replacement(tmp_path, monkeypatch):
     assert "Draft 1" not in updated_lines[0]
 
 
+def test_save_session_to_jsonl_keeps_a_sitting_when_the_new_version_is_much_shorter(
+    tmp_path, monkeypatch, capsys
+):
+    """A truncated fetch, edited or not, does not replace the sitting in the year file (RV-07)."""
+    monkeypatch.setattr("scripts.fetch_stenograms_api.OUTPUT_DIR_PROCESSED", str(tmp_path))
+    key = "2026-03-02_1000.api"
+    other = {"date": "2026-03-02", "source_file": "2026-03-02_1400.api", "text": "muu"}
+
+    def speeches(n, status):
+        return [
+            {"date": "2026-03-02", "source_file": key, "text": f"kõne {i}", "status": status}
+            for i in range(n)
+        ]
+
+    save_session_to_jsonl("2026", key, speeches(10, "UNEDITED"))
+    save_session_to_jsonl("2026", other["source_file"], [other])
+    target = tmp_path / "2026.jsonl"
+    before = target.read_text(encoding="utf-8")
+
+    save_session_to_jsonl("2026", key, speeches(2, "EDITED"))
+    assert target.read_text(encoding="utf-8") == before
+    assert "Not replacing 2026-03-02_1000.api in 2026.jsonl" in capsys.readouterr().out
+
+    save_session_to_jsonl("2026", key, speeches(9, "EDITED"))  # a little shorter: replaced
+    lines = [json.loads(line) for line in target.read_text(encoding="utf-8").splitlines()]
+    assert [x["status"] for x in lines if x["source_file"] == key] == ["EDITED"] * 9
+
+
 def test_get_faction_for_date_lookup():
     faction_map = {
         "Jaak Aab": [
@@ -88,6 +116,29 @@ def test_get_faction_for_date_lookup():
     assert get_faction_for_date(faction_map, "Jaak Aab", "2023-08-01") is None
     # Unknown member
     assert get_faction_for_date(faction_map, "Tundmatu Liige", "2020-05-01") is None
+
+
+def test_a_shared_boundary_day_goes_to_the_faction_joined():
+    """RV-43 of the 2026-12-05 audit: the day one period ends and the next begins went to the
+    earlier one, so the first sitting of a composition had every speaker non-affiliated."""
+    none = "Fraktsiooni mittekuuluvad Riigikogu liikmed"
+    reform = "Eesti Reformierakonna fraktsioon"
+    shared = {"A": [{"faction": none, "start": "2023-03-01", "end": "2023-04-10"}]}
+    shared["A"].append({"faction": reform, "start": "2023-04-10", "end": "2099-12-31"})
+    assert get_faction_for_date(shared, "A", "2023-04-10") == reform
+    # the wait before the faction admitted the member, as votes and attendance count it
+    wait = {
+        "B": [
+            {"faction": none, "start": "2023-04-01", "end": "2023-04-11"},
+            {"faction": reform, "start": "2023-04-11", "end": "2099-12-31"},
+        ]
+    }
+    assert get_faction_for_date(wait, "B", "2023-04-10") == reform
+    # a minister on the day of the oath, the faction period ending that day
+    oath = {"C": [{"faction": reform, "start": "2023-04-10", "end": "2024-07-23"}]}
+    assert get_faction_for_date(oath, "C", "2024-07-23", "Kliimaminister") is None
+    assert get_faction_for_date(oath, "C", "2024-07-23") == reform
+    assert get_faction_for_date(oath, "C", "2024-07-23", "Peaministrikandidaat") == reform
 
 
 def test_loader_replaces_unedited_session(tmp_path, monkeypatch):
@@ -163,6 +214,45 @@ def test_loader_replaces_unedited_session(tmp_path, monkeypatch):
         db_session.query(SpeechTerm).filter(SpeechTerm.speech_id == unedited_speech_id).count() == 0
     )
     db_session.close()
+
+
+def test_loader_keeps_an_unedited_session_when_the_edited_one_is_much_shorter(
+    tmp_path, monkeypatch
+):
+    """The full load keeps the shrink guard too (RV-07)."""
+    create_tables()
+    monkeypatch.setattr("src.load.loader.OUTPUT_DIR_PROCESSED", str(tmp_path))
+    key = "2026-05-11_1000.api"
+    session_file = tmp_path / "2026.jsonl"
+
+    def write(n, status):
+        rows = [
+            {
+                "date": "2026-05-11",
+                "time": "1000",
+                "source_file": key,
+                "source_url": "https://stenogrammid.riigikogu.ee/202605111000",
+                "speaker": f"Kõneleja {i}",
+                "text": f"kõne {i}",
+                "text_lemmas": f"kõne {i}",
+                "status": status,
+            }
+            for i in range(n)
+        ]
+        session_file.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    write(6, "UNEDITED")
+    load_jsonl_to_database()
+    write(2, "EDITED")
+    load_jsonl_to_database()
+    db_session = SessionLocal()
+    try:
+        rows = db_session.query(Speech).filter(Speech.source_file == key).all()
+        assert [r.status for r in rows] == ["UNEDITED"] * 6
+    finally:
+        db_session.query(Speech).filter(Speech.source_file == key).delete()
+        db_session.commit()
+        db_session.close()
 
 
 def test_save_session_to_jsonl_empty_speeches_guard(tmp_path, monkeypatch):
@@ -1985,6 +2075,62 @@ def test_fetch_stenograms_rich_none_unedited_fallback(tmp_path, monkeypatch):
     assert lines[0]["speaker"] == "Jaan Tamm"
 
 
+def test_rich_api_failure_keeps_the_saved_unedited_sitting(tmp_path, monkeypatch):
+    """A sitting saved from the rich API is not overwritten by the verbatim fallback, which has
+    no video links, times or speech ids (RV-09)."""
+    import scripts.fetch_stenograms_api as fsa
+
+    monkeypatch.setattr(fsa, "OUTPUT_DIR_PROCESSED", str(tmp_path))
+    monkeypatch.setattr(fsa, "fetch_rich_meeting_data", lambda code: None)
+    (tmp_path / "factions_map.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "persons.json").write_text("[]", encoding="utf-8")
+    meeting_code = "202601011000"
+    saved = [
+        {
+            "date": "2026-01-01",
+            "time": "1000",
+            "source_file": "2026-01-01_1000.api",
+            "source_url": f"https://stenogrammid.riigikogu.ee/et/{meeting_code}",
+            "speaker": "Jaan Tamm",
+            "text": "Austatud esimees!",
+            "video_url": "https://www.youtube.com/watch?v=abc&t=10",
+            "external_id": 123,
+            "start_time": "2026-01-01T10:00:10",
+            "status": "UNEDITED",
+        }
+    ]
+    year_file = tmp_path / "2026.jsonl"
+    year_file.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in saved), encoding="utf-8"
+    )
+    before = year_file.read_text(encoding="utf-8")
+    verbatim_item = {
+        "link": f"https://stenogrammid.riigikogu.ee/et/{meeting_code}",
+        "date": "2026-01-01T10:00:00",
+        "title": "Täiskogu istung",
+        "edited": False,
+        "agendaItems": [
+            {
+                "title": "Päevakord 1",
+                "events": [{"speaker": "Jaan Tamm", "text": "Austatud!", "type": "SPEECH"}],
+            }
+        ],
+    }
+
+    class MockResponse:
+        status_code = 200
+
+        def json(self):
+            return [verbatim_item]
+
+    monkeypatch.setattr("requests.get", lambda url, *a, **kw: MockResponse())
+    monkeypatch.setattr("time.sleep", lambda s: None)
+
+    ok = fsa.fetch_and_process_stenograms(start_date="2026-01-01", end_date="2026-01-01")
+    assert ok is False
+    assert year_file.read_text(encoding="utf-8") == before
+
+
 def test_ensure_schema_idempotency(tmp_path):
     from sqlalchemy import create_engine
 
@@ -2806,3 +2952,174 @@ def test_verify_pipeline_integrity_retries_after_429(tmp_path, monkeypatch):
     with pytest.raises(IntegrityUnverifiedError, match="HTTP 429 after 3 attempts"):
         verify_pipeline_integrity(days=7, fail_on_missing=True, sample_meeting_checks=0)
     assert sleeps == [15, 30]
+
+
+def _integrity_fixture(tmp_path, monkeypatch, counts, meeting_status=200, official=10):
+    """Local sittings yesterday and the day before with `counts` speeches; returns the list of
+    meeting codes asked from stenogrammid.riigikogu.ee, newest first."""
+    from datetime import datetime, timedelta
+
+    import requests
+
+    monkeypatch.setattr("scripts.verify_pipeline_integrity.OUTPUT_DIR_PROCESSED", str(tmp_path))
+    monkeypatch.setattr("scripts.verify_pipeline_integrity.time.sleep", lambda s: None)
+    days = [datetime.now() - timedelta(days=d) for d in (2, 1)]
+    codes = [f"{d.strftime('%Y%m%d')}1000" for d in days]
+    lines = []
+    for d, code, n in zip(days, codes, counts, strict=True):
+        for i in range(n):
+            lines.append(
+                {
+                    "source_file": f"{d.strftime('%Y-%m-%d')}_1000.api",
+                    "date": d.strftime("%Y-%m-%d"),
+                    "source_url": f"https://stenogrammid.riigikogu.ee/et/{code}",
+                    "text": f"kõne {i}",
+                }
+            )
+    by_year: dict[int, list] = {}
+    for line, d in [(x, datetime.strptime(x["date"], "%Y-%m-%d")) for x in lines]:
+        by_year.setdefault(d.year, []).append(line)
+    for year, rows in by_year.items():
+        (tmp_path / f"{year}.jsonl").write_text(
+            "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8"
+        )
+    asked = []
+
+    class Resp:
+        def __init__(self, url):
+            self.url = url
+            self.headers = {}
+            self.status_code = meeting_status if "api/meeting" in url else 200
+
+        def json(self):
+            if "api/meeting" in self.url:
+                speech = {"name": "K", "content": "x", "speechType": "SPEECH"}
+                return {"stenograph": {"agendaItems": [{"speeches": [speech] * official}]}}
+            return [
+                {"date": f"{d.strftime('%Y-%m-%d')}T10:00:00", "link": f"https://x/{code}"}
+                for d, code in zip(days, codes, strict=True)
+            ]
+
+    def get(url, *args, **kwargs):
+        if "api/meeting" in url:
+            asked.append(url.rsplit("/", 1)[-1])
+        return Resp(url)
+
+    monkeypatch.setattr(requests, "get", get)
+    return codes, asked
+
+
+def test_integrity_compares_every_sitting_whose_count_changed(tmp_path, monkeypatch):
+    """Not only the newest sitting: one never compared, or whose count changed, is (RV-08)."""
+    from scripts.verify_pipeline_integrity import verify_pipeline_integrity
+
+    (older, newer), asked = _integrity_fixture(tmp_path, monkeypatch, [10, 10])
+    assert verify_pipeline_integrity(days=7, sample_meeting_checks=1)
+    assert asked == [newer, older]  # first run: neither compared before
+
+    asked.clear()
+    assert verify_pipeline_integrity(days=7, sample_meeting_checks=1)
+    assert asked == [newer]  # the older one unchanged since compared
+
+    (older, newer), asked = _integrity_fixture(tmp_path, monkeypatch, [3, 10])
+    assert not verify_pipeline_integrity(days=7, sample_meeting_checks=1)
+    assert asked == [newer, older]
+    report = json.loads((tmp_path / "integrity_report.json").read_text(encoding="utf-8"))
+    assert [s["code"] for s in report["truncated_sessions"]] == [older]
+
+
+def test_integrity_count_that_cannot_be_fetched_is_unverified_not_fine(tmp_path, monkeypatch):
+    from scripts.verify_pipeline_integrity import (
+        IntegrityUnverifiedError,
+        verify_pipeline_integrity,
+    )
+
+    (older, newer), asked = _integrity_fixture(tmp_path, monkeypatch, [10, 10], meeting_status=429)
+    with pytest.raises(IntegrityUnverifiedError, match="could not be compared"):
+        verify_pipeline_integrity(days=7, sample_meeting_checks=1)
+    assert asked.count(newer) == 3  # retried
+    report = json.loads((tmp_path / "integrity_report.json").read_text(encoding="utf-8"))
+    assert {s["code"] for s in report["unverified_sessions"]} == {older, newer}
+    verified = json.loads((tmp_path / ".integrity_verified.json").read_text(encoding="utf-8"))
+    assert verified == {}  # compared again next run
+
+
+def test_a_new_sitting_stopped_mid_write_leaves_the_year_file_as_it_was(tmp_path, monkeypatch):
+    """RV-41 of the 2026-12-05 audit: a new sitting was appended in place, so a stopped run
+    left half of it in the file, or a broken line that swallowed the next sitting's first
+    speech."""
+    import scripts.fetch_stenograms_api as fsa
+
+    monkeypatch.setattr(fsa, "OUTPUT_DIR_PROCESSED", str(tmp_path))
+    year_file = tmp_path / "2026.jsonl"
+    old = {"date": "2026-11-03", "source_file": "2026-11-03_1000.api", "text": "vana"}
+    year_file.write_text(json.dumps(old, ensure_ascii=False), encoding="utf-8")  # no newline
+    before = year_file.read_text(encoding="utf-8")
+    new = [
+        {"date": "2026-11-04", "source_file": "2026-11-04_1000.api", "text": f"uus {n}"}
+        for n in range(5)
+    ]
+    real_dumps, written = json.dumps, []
+
+    def stops_on_the_third(obj, **kw):
+        written.append(obj)
+        if len(written) == 3:
+            raise OSError("No space left on device")
+        return real_dumps(obj, **kw)
+
+    monkeypatch.setattr(fsa.json, "dumps", stops_on_the_third)
+    with pytest.raises(OSError):
+        save_session_to_jsonl("2026", "2026-11-04_1000.api", new)
+    assert year_file.read_text(encoding="utf-8") == before
+
+    monkeypatch.setattr(fsa.json, "dumps", real_dumps)
+    save_session_to_jsonl("2026", "2026-11-04_1000.api", new)
+    rows = [json.loads(line) for line in year_file.read_text(encoding="utf-8").splitlines()]
+    assert [r["text"] for r in rows] == ["vana", "uus 0", "uus 1", "uus 2", "uus 3", "uus 4"]
+
+
+def test_repair_recomputes_a_saved_faction_from_the_periods(tmp_path):
+    """RV-43: a speech saved under the old rule gets the faction the current rule gives."""
+    from scripts.repair_speaker_uuids import repair_speaker_uuids
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    uuid = "u-1"
+    (data_dir / "persons.json").write_text(
+        json.dumps([{"uuid": uuid, "full_name": "Kristen Michal"}]), encoding="utf-8"
+    )
+    periods = {
+        "Kristen Michal": [
+            {
+                "faction": "Eesti Reformierakonna fraktsioon",
+                "start": "2023-04-10",
+                "end": "2024-07-23",
+            }
+        ]
+    }
+    (data_dir / "factions_map.json").write_text(json.dumps(periods), encoding="utf-8")
+    row = {
+        "date": "2024-07-23",
+        "source_file": "2024-07-23_1000.api",
+        "speaker": "Kristen Michal",
+        "speaker_role": "Peaminister",
+        "speaker_faction": "Eesti Reformierakonna fraktsioon",
+        "speaker_uuid": uuid,
+        "ems_id": uuid,
+        "speech_key": "k",
+        "text": "Tere",
+    }
+    (data_dir / "2024.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    res = repair_speaker_uuids(data_dir=str(data_dir), dry_run=False)
+    assert res["needed_repair"] == 1
+    saved = json.loads((data_dir / "2024.jsonl").read_text(encoding="utf-8"))
+    assert saved["speaker_faction"] is None
+
+
+def test_a_birth_date_is_kept_as_its_year_only():
+    """RV-45 of the 2026-12-05 audit."""
+    from src.fetch_models import year_only
+
+    assert year_only("1977-06-18") == "1977"
+    assert year_only("1977") == "1977"
+    assert year_only(None) is None and year_only("") is None and year_only("x") is None

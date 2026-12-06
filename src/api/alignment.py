@@ -13,9 +13,11 @@ from sqlalchemy.orm import aliased
 
 from src.api.factions import effective_faction_expression
 from src.api.lru import LRUDict
+from src.api.percent import percent
 from src.api.roles import NO_FACTION
 from src.api.votings import format_session_source_file, is_technical_voting_clause
-from src.load.models import Person, Speech, SystemMeta, Vote, Voting
+from src.load.data_version import data_version
+from src.load.models import Person, Speech, Vote, Voting
 
 logger = logging.getLogger(__name__)
 
@@ -27,24 +29,16 @@ ALIGNMENT_CACHE_MAX_SIZE = 64
 # Each entry holds every ballot of one person; a crawler following the sitemap would
 # otherwise keep all ~280 profiles in memory.
 _ALIGNMENT_CACHE: dict = {
-    "last_sync_at": None,
+    "data_version": None,
     "persons": LRUDict(ALIGNMENT_CACHE_MAX_SIZE),  # person_uuid -> dict of computed data
 }
-
-
-def _get_last_sync_at(session) -> str | None:
-    try:
-        row = session.query(SystemMeta).filter_by(key="last_sync_at").first()
-        return row.value if row else None
-    except Exception:
-        return None
 
 
 def _summarize_items(items: list[dict]) -> dict:
     same = sum(1 for it in items if it["result_type"] == "same")
     diff = sum(1 for it in items if it["result_type"] == "different")
     tot = same + diff
-    share_same = round((same / tot) * 100.0, 1) if tot > 0 else None
+    share_same = percent(same, tot) if tot > 0 else None
     excluded = {
         "absent": sum(1 for it in items if it["result_type"] == "absent"),
         "split": sum(1 for it in items if it["result_type"] == "split"),
@@ -248,9 +242,9 @@ def compute_person_alignment(session, person_uuid: str) -> dict:
 
 def get_cached_person_alignment(session, person_uuid: str) -> dict:
     """Get person alignment from in-memory cache, invalidated on sync."""
-    last_sync = _get_last_sync_at(session)
-    if _ALIGNMENT_CACHE["last_sync_at"] != last_sync:
-        _ALIGNMENT_CACHE["last_sync_at"] = last_sync
+    version = data_version(session)
+    if _ALIGNMENT_CACHE["data_version"] != version:
+        _ALIGNMENT_CACHE["data_version"] = version
         _ALIGNMENT_CACHE["persons"].clear()
 
     return _ALIGNMENT_CACHE["persons"].get_or_compute(

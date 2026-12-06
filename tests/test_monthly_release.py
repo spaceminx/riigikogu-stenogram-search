@@ -9,6 +9,7 @@ import pytest
 from scripts.build_open_data_release import build_open_data_release
 from scripts.monthly_release import (
     acquire_backup_with_retry,
+    check_release,
     cleanup_local_releases,
     run_monthly_release,
     select_releases_to_delete,
@@ -277,6 +278,8 @@ def test_safety_guard_aborts_on_excessive_deletions(
     with (
         patch("scripts.monthly_release.find_release_by_tag", return_value=None),
         patch("scripts.monthly_release.list_repo_releases", return_value=mock_releases),
+        patch("scripts.monthly_release.latest_manifest", return_value=None),
+        patch("scripts.monthly_release.check_release", return_value=[]),
         patch("scripts.monthly_release.publish_release"),
         patch("scripts.monthly_release.PROJECT_ROOT", tmp_path),
     ):
@@ -319,6 +322,7 @@ def test_existing_draft_release_triggers_rebuild_and_replace(
         patch("scripts.monthly_release.build_open_data_release") as mock_build,
         patch("scripts.monthly_release.publish_release") as mock_publish,
         patch("scripts.monthly_release.list_repo_releases", return_value=[]),
+        patch("scripts.monthly_release.check_release", return_value=[]),
     ):
         code = run_monthly_release(
             dry_run=False,
@@ -459,3 +463,66 @@ def test_build_with_custom_date_sets_version_and_readme_and_publish_tag(
         # Check printed tag
         printed_lines = [call[0][0] for call in mock_print.call_args_list if call[0]]
         assert any("[DRY-RUN] Release tag: data-2026-11-01" in line for line in printed_lines)
+
+
+def manifest(speeches=100, votes=50, end="2026-11-30"):
+    return {
+        "date_range": {
+            "speeches": {"start": "2019-01-01", "end": end},
+            "votings": {"start": "2019-01-01", "end": end},
+        },
+        "files": {
+            "speeches_2026.jsonl.gz": {"count": speeches},
+            "votes.jsonl.gz": {"count": votes},
+            "README.md": {"size": 10},
+        },
+    }
+
+
+def test_a_release_is_checked_against_the_last_one():
+    """RV-39 of the 2026-12-05 audit: an empty or damaged database was published as latest."""
+    last = manifest()
+    assert check_release(manifest(speeches=120, votes=50), last, "2026-12-01") == []
+    assert check_release(manifest(), None, "2026-12-01") == []  # the first release
+    assert check_release(manifest(speeches=99), last, "2026-12-01") == []  # a clean-up
+    assert check_release(manifest(speeches=0, votes=0, end=None), last, "2026-12-01") == [
+        "speeches_2026.jsonl.gz is empty",
+        "votes.jsonl.gz is empty",
+        "speeches_2026.jsonl.gz shrank from 100 to 0 rows",
+        "votes.jsonl.gz shrank from 50 to 0 rows",
+        "speeches have no dates",
+        "votings have no dates",
+    ]
+    gone = manifest()
+    del gone["files"]["votes.jsonl.gz"]
+    assert check_release(gone, last, "2026-12-01") == ["votes.jsonl.gz is missing (had 50 rows)"]
+    older = manifest(end="2026-11-20")
+    assert check_release(older, last, "2026-12-01") == [
+        "speeches end 2026-11-20, before the last release's 2026-11-30",
+        "votings end 2026-11-20, before the last release's 2026-11-30",
+    ]
+    stale = manifest(end="2026-06-15")
+    assert check_release(stale, manifest(end="2026-06-15"), "2026-09-01") == []  # recess
+    assert check_release(stale, manifest(end="2026-06-15"), "2026-12-01") == [
+        "the newest speech is from 2026-06-15"
+    ]
+
+
+def test_a_release_failing_its_check_publishes_and_deletes_nothing(
+    sample_sqlite_db: Path, tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("GITHUB_RELEASE_TOKEN", "mock-token")
+    with (
+        patch("scripts.monthly_release.find_release_by_tag", return_value=None),
+        patch("scripts.monthly_release.latest_manifest", return_value=manifest(speeches=10**6)),
+        patch("scripts.monthly_release.publish_release") as mock_publish,
+        patch("scripts.monthly_release.list_repo_releases") as mock_list,
+        patch("scripts.monthly_release.PROJECT_ROOT", tmp_path),
+    ):
+        code = run_monthly_release(release_date="2026-10-22", source_db=sample_sqlite_db)
+        assert code == 1
+        assert not mock_publish.called and not mock_list.called
+        code = run_monthly_release(
+            release_date="2026-10-22", source_db=sample_sqlite_db, skip_check=True, force=True
+        )
+        assert mock_publish.called

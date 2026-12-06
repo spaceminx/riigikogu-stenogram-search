@@ -13,7 +13,7 @@ Disallow: /
 
 User-agent: *
 Allow: /
-Allow: /favicon.svg
+Allow: /mark.png
 Disallow: /otsing
 Disallow: /*?
 

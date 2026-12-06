@@ -375,6 +375,106 @@ def _verify_0010_faction_joining_windows(conn: Connection) -> None:
         raise RuntimeError("Migration verification failed: missing table 'faction_joining_windows'")
 
 
+def _persons_has_birth_date(conn: Connection) -> bool:
+    return "date_of_birth" in {row[1] for row in conn.execute(text("PRAGMA table_info(persons)"))}
+
+
+def _up_0011_birth_year_only(conn: Connection) -> None:
+    # Only the year is read (birth_year); the full date only travelled into backups and B2
+    # (RV-45 of the 2026-12-05 audit)
+    if not _persons_has_birth_date(conn):
+        return
+    conn.execute(
+        text(
+            "UPDATE persons SET date_of_birth = substr(date_of_birth, 1, 4) "
+            "WHERE length(date_of_birth) > 4"
+        )
+    )
+
+
+def _verify_0011_birth_year_only(conn: Connection) -> None:
+    if not _persons_has_birth_date(conn):
+        return
+    left = conn.execute(
+        text("SELECT COUNT(*) FROM persons WHERE length(date_of_birth) > 4")
+    ).scalar()
+    if left:
+        raise RuntimeError(f"Migration verification failed: {left} persons have a full birth date")
+
+
+_ATTENDANCE_KEY = "CREATE UNIQUE INDEX uq_attendance ON attendance (voting_uuid, coalesce(member_uuid, member_name))"
+
+
+def _attendance_needs_member_key(conn: Connection) -> bool:
+    if not conn.execute(
+        text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='attendance'")
+    ).scalar():
+        return False
+    key = conn.execute(
+        text("SELECT sql FROM sqlite_master WHERE type='index' AND name='uq_attendance'")
+    ).scalar()
+    return not (key and "coalesce" in key.lower())
+
+
+def _up_0012_attendance_member_key(conn: Connection) -> None:
+    # The table was UNIQUE(voting_uuid, member_name): two members of the same name in one
+    # check would lose one row. Key it by member UUID, by name only when it is missing
+    # (RV-51 of the 2026-12-05 audit). SQLite cannot drop a table constraint: rebuild.
+    # Very old tables had no key at all: a repeated row there is dropped, the first kept.
+    if not _attendance_needs_member_key(conn):
+        return
+    index_sqls = [
+        sql
+        for (sql,) in conn.execute(
+            text(
+                "SELECT sql FROM sqlite_master "
+                "WHERE type='index' AND tbl_name='attendance' AND sql IS NOT NULL"
+            )
+        )
+    ]
+    conn.execute(text("ALTER TABLE attendance RENAME TO attendance_by_name"))
+    for (name,) in conn.execute(
+        text(
+            "SELECT name FROM sqlite_master "
+            "WHERE type='index' AND tbl_name='attendance_by_name' AND sql IS NOT NULL"
+        )
+    ).fetchall():
+        conn.execute(text(f'DROP INDEX "{name}"'))
+    conn.execute(
+        text(
+            """
+            CREATE TABLE attendance (
+                id INTEGER NOT NULL PRIMARY KEY,
+                session_date TEXT NOT NULL,
+                voting_uuid TEXT NOT NULL,
+                member_uuid TEXT,
+                member_name TEXT NOT NULL,
+                faction TEXT,
+                status TEXT NOT NULL
+            )
+            """
+        )
+    )
+    conn.execute(text(_ATTENDANCE_KEY))
+    conn.execute(
+        text(
+            "INSERT OR IGNORE INTO attendance "
+            "(id, session_date, voting_uuid, member_uuid, member_name, faction, status) "
+            "SELECT id, session_date, voting_uuid, NULLIF(member_uuid, ''), member_name, "
+            "faction, status FROM attendance_by_name ORDER BY id"
+        )
+    )
+    conn.execute(text("DROP TABLE attendance_by_name"))
+    for sql in index_sqls:
+        if "uq_attendance" not in sql:
+            conn.execute(text(sql))
+
+
+def _verify_0012_attendance_member_key(conn: Connection) -> None:
+    if _attendance_needs_member_key(conn):
+        raise RuntimeError("Migration verification failed: attendance is not keyed by member")
+
+
 MigrationTuple = tuple[str, str, Callable[[Connection], None], Callable[[Connection], None]]
 
 MIGRATIONS: list[MigrationTuple] = [
@@ -392,6 +492,13 @@ MIGRATIONS: list[MigrationTuple] = [
         "faction_joining_windows",
         _up_0010_faction_joining_windows,
         _verify_0010_faction_joining_windows,
+    ),
+    ("0011", "birth_year_only", _up_0011_birth_year_only, _verify_0011_birth_year_only),
+    (
+        "0012",
+        "attendance_member_key",
+        _up_0012_attendance_member_key,
+        _verify_0012_attendance_member_key,
     ),
 ]
 

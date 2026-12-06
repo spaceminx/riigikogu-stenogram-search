@@ -1,3 +1,5 @@
+import { sortFactions } from "./factionNames.js";
+
 const BASE_URL =
   import.meta.env.VITE_API_BASE_URL ||
   (import.meta.env.DEV ? "http://127.0.0.1:8000" : "https://api.riigivaade.me");
@@ -151,7 +153,11 @@ export async function fetchFactions({ membership = null } = {}) {
 
   const qs = params.toString();
   const res = await fetch(`${BASE_URL}/factions${qs ? `?${qs}` : ""}`);
-  return handleResponse(res);
+  const data = await handleResponse(res);
+  // The site's one faction order (RV-93): by shown name, no faction last
+  return data && Array.isArray(data.factions)
+    ? { ...data, factions: sortFactions(data.factions, (f) => f.faction) }
+    : data;
 }
 
 export async function fetchFactionsList(membership = null) {
@@ -160,12 +166,23 @@ export async function fetchFactionsList(membership = null) {
 
   const qs = params.toString();
   const res = await fetch(`${BASE_URL}/attendance/factions/list${qs ? `?${qs}` : ""}`);
-  return handleResponse(res);
+  const list = await handleResponse(res);
+  return Array.isArray(list) ? sortFactions(list) : list;
 }
 
 export async function fetchMemberships() {
   const res = await fetch(`${BASE_URL}/memberships`);
   return handleResponse(res);
+}
+
+/** An anonymous page-view count (path and utm_source); a lost one does not matter. */
+export function recordPageHit(path, source) {
+  return fetch(`${BASE_URL}/system/hit`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path, source }),
+    keepalive: true,
+  }).catch(() => {});
 }
 
 export async function fetchSystemStatus() {
@@ -291,7 +308,18 @@ export async function fetchAllSittingVotings(sittingDate, { pageSize = 100, maxP
 
 export async function fetchVoting(uuid) {
   const res = await fetch(`${BASE_URL}/votings/${encodeURIComponent(uuid)}`);
-  return handleResponse(res);
+  const voting = await handleResponse(res);
+  // The voting page shows the full names: ordered by them, no faction last (RV-93)
+  return voting && Array.isArray(voting.by_faction)
+    ? {
+        ...voting,
+        by_faction: sortFactions(
+          voting.by_faction,
+          (f) => f.faction,
+          (name) => name
+        ),
+      }
+    : voting;
 }
 
 export async function fetchDrafts({

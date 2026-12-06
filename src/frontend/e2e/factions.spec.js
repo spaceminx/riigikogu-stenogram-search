@@ -27,7 +27,11 @@ test.describe("Factions page", () => {
       .toEqual({ membership: "15" });
 
     await expect(page.locator(".faction-card")).toHaveCount(7);
-    await expect(page.locator(".faction-card-title").first()).toHaveText("Reformierakond");
+    // Alphabetical by shown name, those in no faction last (RV-93 of the 2026-12-05 audit)
+    await expect(page.locator(".faction-card-title").first()).toHaveText("Eesti 200");
+    await expect(page.locator(".faction-card-title").last()).toHaveText(
+      "Fraktsiooni mittekuuluvad"
+    );
     await expect(card(page, "Reformierakond").locator(".faction-card-count")).toHaveText(
       "4 saadikut"
     );
@@ -94,7 +98,7 @@ test.describe("Factions page", () => {
     await page.getByLabel("Roll:").selectOption("coalition");
 
     await expect(page).toHaveURL(/[?&]role=coalition/);
-    await expect(page.locator(".faction-card-title")).toHaveText(["Reformierakond", "Eesti 200"]);
+    await expect(page.locator(".faction-card-title")).toHaveText(["Eesti 200", "Reformierakond"]);
     // The seat bar still describes the whole parliament
     await expect(page.locator(".factions-seats-line")).toContainText("kokku 16 saadikut");
 

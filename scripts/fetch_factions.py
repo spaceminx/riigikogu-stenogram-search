@@ -8,7 +8,7 @@ import requests
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from config import OUTPUT_DIR_PROCESSED
-from src.fetch_models import PlenaryMember, UpstreamSchemaError, validate_response
+from src.fetch_models import PlenaryMember, UpstreamSchemaError, validate_response, year_only
 
 
 def extract_electoral_district(member: dict) -> str | None:
@@ -199,7 +199,7 @@ def fetch_factions() -> bool:
             "last_name": last_name,
             "full_name": full_name,
             "gender": m.get("gender"),
-            "date_of_birth": m.get("dateOfBirth"),
+            "date_of_birth": year_only(m.get("dateOfBirth")),
             "photo_url": extract_photo_url(m),
             "electoral_district": extract_electoral_district(m),
             "seniority_days": m.get("parliamentSeniority"),

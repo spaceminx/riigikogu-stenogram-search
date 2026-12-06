@@ -7,7 +7,7 @@ import { formatFactionName, sortAttendanceItems } from "../lib/formatters";
 import AttendanceMembersTable from "../components/AttendanceMembersTable";
 import AttendanceFactionsTable from "../components/AttendanceFactionsTable";
 import { usePageMeta } from "../lib/usePageMeta";
-import { archiveStartYear } from "../lib/calendarUtils";
+import { archiveStartYear, tallinnToday } from "../lib/calendarUtils";
 
 export function AttendanceView({
   memberships = [],
@@ -22,7 +22,7 @@ export function AttendanceView({
   const [searchParams, setSearchParams] = useSearchParams();
 
   const attendanceTab = searchParams.get("att_tab") || "members";
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayStr = useMemo(() => tallinnToday(), []);
   const defaultMembership = useMemo(() => {
     if (!memberships || memberships.length === 0) return null;
     const started = memberships.find((m) => m.start_date && m.start_date <= todayStr);
@@ -337,7 +337,7 @@ export function AttendanceView({
       </div>
 
       {error && (
-        <div className="error-banner" style={{ margin: "1rem 0" }}>
+        <div className="error-banner" role="alert" style={{ margin: "1rem 0" }}>
           <div className="error-content">
             <span className="error-icon">!</span>
             <span>{error?.message || "Kohaloleku andmete laadimine ebaõnnestus."}</span>

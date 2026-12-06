@@ -4,8 +4,10 @@ from sqlalchemy import and_, case, func
 
 from src.api.factions import effective_faction_expression
 from src.api.lru import LRUDict
+from src.api.percent import percent
 from src.api.roles import canonical_faction_expression, faction_names, role_condition
-from src.load.models import SystemMeta, Vote, Voting
+from src.load.data_version import data_version
+from src.load.models import Vote, Voting
 
 
 def _vote_faction():
@@ -108,23 +110,15 @@ VOTE_PARTICIPATION_CACHE_MAX_SIZE = 256
 
 # Keys include the faction filter from the request, so the caches are bounded.
 _VOTE_PARTICIPATION_CACHE: dict = {
-    "last_sync_at": None,
+    "data_version": None,
     "members": LRUDict(VOTE_PARTICIPATION_CACHE_MAX_SIZE),
     "factions": LRUDict(VOTE_PARTICIPATION_CACHE_MAX_SIZE),
 }
 
 
-def _get_last_sync_at(session) -> str | None:
-    try:
-        row = session.query(SystemMeta).filter_by(key="last_sync_at").first()
-        return row.value if row else None
-    except Exception:
-        return None
-
-
 def clear_vote_participation_cache() -> None:
     """Clear in-memory cached vote participation data."""
-    _VOTE_PARTICIPATION_CACHE["last_sync_at"] = None
+    _VOTE_PARTICIPATION_CACHE["data_version"] = None
     _VOTE_PARTICIPATION_CACHE["members"].clear()
     _VOTE_PARTICIPATION_CACHE["factions"].clear()
 
@@ -151,9 +145,9 @@ def get_member_vote_participation(
     Returns mapping from member_uuid to:
         {"voted": int, "not_voted": int, "absent": int, "total": int, "voted_pct": float | None}
     """
-    last_sync = _get_last_sync_at(session)
-    if _VOTE_PARTICIPATION_CACHE["last_sync_at"] != last_sync:
-        _VOTE_PARTICIPATION_CACHE["last_sync_at"] = last_sync
+    version = data_version(session)
+    if _VOTE_PARTICIPATION_CACHE["data_version"] != version:
+        _VOTE_PARTICIPATION_CACHE["data_version"] = version
         _VOTE_PARTICIPATION_CACHE["members"].clear()
         _VOTE_PARTICIPATION_CACHE["factions"].clear()
 
@@ -207,7 +201,7 @@ def _compute_member_vote_participation(
         v = int(voted) if voted else 0
         nv = int(not_voted) if not_voted else 0
         ab = int(absent) if absent else 0
-        pct = round((v / tot) * 100.0, 1) if tot > 0 else None
+        pct = percent(v, tot) if tot > 0 else None
         stats[member_uuid] = {
             "voted": v,
             "not_voted": nv,
@@ -231,9 +225,9 @@ def get_faction_vote_participation(
     Returns mapping from faction name to:
         {"voted": int, "not_voted": int, "absent": int, "total": int, "voted_pct": float | None}
     """
-    last_sync = _get_last_sync_at(session)
-    if _VOTE_PARTICIPATION_CACHE["last_sync_at"] != last_sync:
-        _VOTE_PARTICIPATION_CACHE["last_sync_at"] = last_sync
+    version = data_version(session)
+    if _VOTE_PARTICIPATION_CACHE["data_version"] != version:
+        _VOTE_PARTICIPATION_CACHE["data_version"] = version
         _VOTE_PARTICIPATION_CACHE["members"].clear()
         _VOTE_PARTICIPATION_CACHE["factions"].clear()
 
@@ -287,7 +281,7 @@ def _compute_faction_vote_participation(
         v = int(voted) if voted else 0
         nv = int(not_voted) if not_voted else 0
         ab = int(absent) if absent else 0
-        pct = round((v / tot) * 100.0, 1) if tot > 0 else None
+        pct = percent(v, tot) if tot > 0 else None
         stats[faction] = {
             "voted": v,
             "not_voted": nv,

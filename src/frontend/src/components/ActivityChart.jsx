@@ -1,5 +1,9 @@
 import React, { lazy, Suspense } from "react";
-import { formatActivityShare, formatActivityTooltip } from "../lib/activityUtils";
+import {
+  formatActivityShare,
+  formatActivityTooltip,
+  shareAxisDecimals,
+} from "../lib/activityUtils";
 import {
   formatDayAxis,
   formatDayTooltip,
@@ -43,9 +47,10 @@ export function ActivityChart({
     return tick;
   };
 
+  const axisDecimals = shareAxisDecimals(activity);
   const formatYAxisTick = (tick) => {
     if (scale === "share") {
-      return formatActivityShare(tick) || "0%";
+      return formatActivityShare(tick, axisDecimals) || "0%";
     }
     return tick;
   };

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -6,12 +6,14 @@ import {
   Routes,
   useLocation,
   useNavigate,
+  useNavigationType,
   useParams,
-  useSearchParams,
 } from "react-router-dom";
 import useSWR from "swr";
-import { fetchMemberships, fetchSystemStatus } from "./lib/api";
+import { fetchMemberships, fetchSystemStatus, recordPageHit } from "./lib/api";
 import { archiveStartYear, visibleMemberships } from "./lib/calendarUtils";
+import { legacyRedirect } from "./lib/legacyRedirect";
+import { pageHitFor } from "./lib/pageHits";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -34,38 +36,13 @@ const DraftView = lazy(() => import("./routes/DraftView"));
 const NotFoundView = lazy(() => import("./routes/NotFoundView"));
 
 function LegacyRedirectHandler() {
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
 
   useEffect(() => {
-    if (location.pathname !== "/") return;
-    const view = searchParams.get("view");
-    if (!view) return;
-
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.delete("view");
-    const q = searchParams.get("q");
-    const startDate = searchParams.get("start_date");
-    const endDate = searchParams.get("end_date");
-
-    if (view === "speeches") {
-      if (startDate && startDate === endDate && !q) {
-        navigate(`/istung/${startDate}`, { replace: true });
-      } else {
-        // Old links searched every membership; the search now opens on the current one
-        if (!nextParams.has("membership")) nextParams.set("membership", "all");
-        const qs = nextParams.toString();
-        navigate(`/otsing${qs ? `?${qs}` : ""}`, { replace: true });
-      }
-    } else if (view === "attendance") {
-      const qs = nextParams.toString();
-      navigate(`/kohalolek${qs ? `?${qs}` : ""}`, { replace: true });
-    } else if (view === "dashboard") {
-      const qs = nextParams.toString();
-      navigate(`/${qs ? `?${qs}` : ""}`, { replace: true });
-    }
-  }, [location.pathname, searchParams, navigate]);
+    const target = legacyRedirect(location.pathname, location.search);
+    if (target) navigate(target, { replace: true });
+  }, [location.pathname, location.search, navigate]);
 
   return null;
 }
@@ -78,19 +55,18 @@ function PageTitlebar({ memberships = [] }) {
   const location = useLocation();
   const pathname = location.pathname;
 
+  // One view per path: filters and pages in the query string are not new views (RV-52)
+  const lastHitPath = useRef(null);
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    if (params.get("ignore_hits") === "1") {
-      localStorage.setItem("rv_ignore_hits", "1");
+    let storage = null;
+    try {
+      storage = window.localStorage;
+    } catch {
+      // blocked site storage: count the view without the opt-out (RV-16)
     }
-    if (localStorage.getItem("rv_ignore_hits")) return;
-    const source = params.get("utm_source") || "";
-    fetch("/api/system/hit", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path: pathname, source }),
-      keepalive: true,
-    }).catch(() => {});
+    const hit = pageHitFor(lastHitPath.current, pathname, location.search, storage);
+    lastHitPath.current = pathname;
+    if (hit) recordPageHit(hit.path, hit.source);
   }, [pathname, location.search]);
 
   let title = "Kõnede analüüs";
@@ -141,6 +117,25 @@ function PageTitlebar({ memberships = [] }) {
       <span>Riigikogu stenogrammid{memText ? ` · ${memText}` : ""}</span>
     </div>
   );
+}
+
+// A new page opens at its top with focus on its title bar, so keyboard and screen reader users
+// learn that the page changed (audit RV-17). Back and forward keep the browser's own position,
+// and an address with an anchor scrolls to that anchor.
+function NewPageFocus() {
+  const { pathname, hash } = useLocation();
+  const navigationType = useNavigationType();
+  const shown = useRef(pathname);
+
+  useEffect(() => {
+    if (shown.current === pathname) return;
+    shown.current = pathname;
+    if (hash || navigationType === "POP") return;
+    window.scrollTo(0, 0);
+    document.getElementById("sisu")?.focus({ preventScroll: true });
+  }, [pathname, hash, navigationType]);
+
+  return null;
 }
 
 function PersonRoute({ theme, onOpenMethodology }) {
@@ -207,6 +202,7 @@ function AppContent() {
   return (
     <div className="app-container">
       <LegacyRedirectHandler />
+      <NewPageFocus />
 
       {/* Focus moves without a "#sisu" in the address, which the router would take as navigation */}
       <a

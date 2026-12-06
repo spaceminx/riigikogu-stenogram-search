@@ -30,22 +30,43 @@
   max-width: 32rem;
 }
 
-.factions-seats .att-bar-legend {
-  justify-content: flex-start;
-  margin: 0;
-}
-
-/* Seat shares: the accent for the government side and two greys, no party colours */
-.vote-bar-coalition {
-  background: var(--color-accent);
-}
-
+/* Seat shares: the coalition and the opposition in one tone, so neither side is shown stronger,
+   told apart by the gap between them and their names under the bar; no party colours */
+.vote-bar-coalition,
 .vote-bar-opposition {
-  background: var(--vote-none-fill);
+  background: var(--color-text-muted);
 }
 
 .vote-bar-nonaligned {
   background: var(--vote-absent-fill);
+}
+
+/* Names and seats under the bar, in columns as wide as its parts: the coalition starts where
+   its part starts and the opposition ends where its part ends; those without a faction, often a
+   narrow part, get a line of their own */
+.seat-labels {
+  display: grid;
+  column-gap: 2px;
+  max-width: 32rem;
+  color: var(--color-text-soft);
+  font-size: var(--text-label);
+}
+
+.seat-label {
+  white-space: nowrap;
+}
+
+.seat-label-coalition {
+  justify-self: start;
+}
+
+.seat-label-opposition {
+  justify-self: end;
+}
+
+.seat-label-nonaligned {
+  grid-column: 1 / -1;
+  justify-self: end;
 }
 
 .factions-list {

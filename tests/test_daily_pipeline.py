@@ -376,7 +376,8 @@ def test_snapshot_only_active_years_speech_files(tmp_path, monkeypatch):
 
 
 def test_stale_integrity_report_cleared_before_verify_step(tmp_path, monkeypatch):
-    """Stale integrity report is deleted before verify step; if verify fails without writing report, file is not restored."""
+    """Stale integrity report is deleted before verify step; if verify fails without writing a
+    report, nothing was checked and the file is put back from the snapshot (RV-38)."""
     processed_dir = tmp_path / "processed"
     processed_dir.mkdir(parents=True, exist_ok=True)
     db_dir = tmp_path / "db"
@@ -418,7 +419,7 @@ def test_stale_integrity_report_cleared_before_verify_step(tmp_path, monkeypatch
     exit_code = dp.run_daily_pipeline()
     assert exit_code == 1
     assert report_existed_during_sync is False
-    assert verified_sync_data == "NEW_FETCHED_DATA\n"
+    assert verified_sync_data == "OLD_INITIAL_DATA\n"
 
 
 @pytest.mark.parametrize(
