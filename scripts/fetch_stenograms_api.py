@@ -21,6 +21,7 @@ from src.fetch_models import (
     VerbatimSitting,
     validate_response,
 )
+from src.load.shrink import refuses_shrink
 from src.transform.lemmatizer import lemmatize_text
 
 IGNORED_SPEECH_TYPES = {
@@ -527,6 +528,10 @@ def save_session_to_jsonl(year_str: str, source_file_key: str, speeches: list[di
                     pass
             else:
                 new_lines.append(line)
+
+        # The old version stays in the file, and so in the database and B2, and is fetched again
+        if refuses_shrink(source_file_key, len(old_speeches), len(speeches), f"{year_str}.jsonl"):
+            return
 
         # Bind previous aliases to preserve permalinks across edits
         link_speech_aliases(old_speeches, speeches)

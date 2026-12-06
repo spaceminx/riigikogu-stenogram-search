@@ -60,6 +60,34 @@ def test_save_session_to_jsonl_replacement(tmp_path, monkeypatch):
     assert "Draft 1" not in updated_lines[0]
 
 
+def test_save_session_to_jsonl_keeps_a_sitting_when_the_new_version_is_much_shorter(
+    tmp_path, monkeypatch, capsys
+):
+    """A truncated fetch, edited or not, does not replace the sitting in the year file (RV-07)."""
+    monkeypatch.setattr("scripts.fetch_stenograms_api.OUTPUT_DIR_PROCESSED", str(tmp_path))
+    key = "2026-03-02_1000.api"
+    other = {"date": "2026-03-02", "source_file": "2026-03-02_1400.api", "text": "muu"}
+
+    def speeches(n, status):
+        return [
+            {"date": "2026-03-02", "source_file": key, "text": f"kõne {i}", "status": status}
+            for i in range(n)
+        ]
+
+    save_session_to_jsonl("2026", key, speeches(10, "UNEDITED"))
+    save_session_to_jsonl("2026", other["source_file"], [other])
+    target = tmp_path / "2026.jsonl"
+    before = target.read_text(encoding="utf-8")
+
+    save_session_to_jsonl("2026", key, speeches(2, "EDITED"))
+    assert target.read_text(encoding="utf-8") == before
+    assert "Not replacing 2026-03-02_1000.api in 2026.jsonl" in capsys.readouterr().out
+
+    save_session_to_jsonl("2026", key, speeches(9, "EDITED"))  # a little shorter: replaced
+    lines = [json.loads(line) for line in target.read_text(encoding="utf-8").splitlines()]
+    assert [x["status"] for x in lines if x["source_file"] == key] == ["EDITED"] * 9
+
+
 def test_get_faction_for_date_lookup():
     faction_map = {
         "Jaak Aab": [
@@ -163,6 +191,45 @@ def test_loader_replaces_unedited_session(tmp_path, monkeypatch):
         db_session.query(SpeechTerm).filter(SpeechTerm.speech_id == unedited_speech_id).count() == 0
     )
     db_session.close()
+
+
+def test_loader_keeps_an_unedited_session_when_the_edited_one_is_much_shorter(
+    tmp_path, monkeypatch
+):
+    """The full load keeps the shrink guard too (RV-07)."""
+    create_tables()
+    monkeypatch.setattr("src.load.loader.OUTPUT_DIR_PROCESSED", str(tmp_path))
+    key = "2026-05-11_1000.api"
+    session_file = tmp_path / "2026.jsonl"
+
+    def write(n, status):
+        rows = [
+            {
+                "date": "2026-05-11",
+                "time": "1000",
+                "source_file": key,
+                "source_url": "https://stenogrammid.riigikogu.ee/202605111000",
+                "speaker": f"Kõneleja {i}",
+                "text": f"kõne {i}",
+                "text_lemmas": f"kõne {i}",
+                "status": status,
+            }
+            for i in range(n)
+        ]
+        session_file.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    write(6, "UNEDITED")
+    load_jsonl_to_database()
+    write(2, "EDITED")
+    load_jsonl_to_database()
+    db_session = SessionLocal()
+    try:
+        rows = db_session.query(Speech).filter(Speech.source_file == key).all()
+        assert [r.status for r in rows] == ["UNEDITED"] * 6
+    finally:
+        db_session.query(Speech).filter(Speech.source_file == key).delete()
+        db_session.commit()
+        db_session.close()
 
 
 def test_save_session_to_jsonl_empty_speeches_guard(tmp_path, monkeypatch):

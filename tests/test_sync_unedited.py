@@ -90,7 +90,23 @@ def test_much_shorter_file_does_not_replace(sync, capsys):
     rows = sync([_speech(i, video_url="https://v") for i in range(3)])
     assert [r.id for r in rows] == [r.id for r in first]
     assert all(r.video_url is None for r in rows)
-    assert "Not replacing unedited session" in capsys.readouterr().out
+    assert f"Not replacing {SOURCE} in the database" in capsys.readouterr().out
+
+
+def test_much_shorter_edited_file_does_not_replace(sync, capsys):
+    """An edited sitting is final: a truncated one would stay for good (RV-07)."""
+    first = sync([_speech(i) for i in range(5)])
+    rows = sync([_speech(i, status="EDITED") for i in range(2)])
+    assert [r.id for r in rows] == [r.id for r in first]
+    assert [r.status for r in rows] == ["UNEDITED"] * 5
+    assert "ALLOW_SHRINK" in capsys.readouterr().out
+
+
+def test_a_real_shrink_goes_through_when_allowed(sync, monkeypatch):
+    sync([_speech(i) for i in range(5)])
+    monkeypatch.setenv("ALLOW_SHRINK", f"other.api, {SOURCE}")
+    rows = sync([_speech(i, status="EDITED") for i in range(2)])
+    assert [r.status for r in rows] == ["EDITED"] * 2
 
 
 def test_edited_sitting_is_final(sync):

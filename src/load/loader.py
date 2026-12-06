@@ -22,6 +22,7 @@ from src.load.models import (
     Vote,
     Voting,
 )
+from src.load.shrink import refuses_shrink
 
 logger = logging.getLogger(__name__)
 
@@ -513,6 +514,10 @@ def load_jsonl_to_database(batch_size: int = 2000) -> None:
                             .filter(Speech.source_file == src_file)
                             .all()
                         ]
+                        if refuses_shrink(
+                            src_file, len(old_ids), len(speeches_list), "the database"
+                        ):
+                            continue
                         if old_ids:
                             session.query(SpeechTerm).filter(
                                 SpeechTerm.speech_id.in_(old_ids)

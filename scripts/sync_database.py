@@ -26,6 +26,7 @@ from src.load.loader import (
 )
 from src.load.lock import sync_lock
 from src.load.models import Speech, SpeechAlias, SpeechTerm, SystemMeta
+from src.load.shrink import refuses_shrink
 from src.transform.lemmatizer import build_missing_lemmas
 from src.transform.term_builder import build_missing_terms, update_lemma_df
 
@@ -49,9 +50,6 @@ COMPARED_SPEECH_FIELDS = (
     "speech_key",
     "text",
 )
-# An unedited sitting is not replaced by a file with fewer than this share of its speeches:
-# such a file is more likely a truncated fetch than speeches removed upstream.
-UNEDITED_SHRINK_LIMIT = 0.8
 
 
 def _field_value(value):
@@ -77,7 +75,8 @@ def sync_current_year_speeches(year: str | None = None, batch_size: int = 2000) 
 
     An edited sitting is final. An unedited one is replaced whenever its file differs from the
     stored rows (a video link, corrected text, a speech added or removed), so the database
-    follows the daily re-fetch instead of keeping the first version until the edited one.
+    follows the daily re-fetch instead of keeping the first version until the edited one; never
+    by a much shorter file, edited or not (src/load/shrink.py).
 
     Returns:
         list[str]: List of source_file paths/identifiers that failed to sync.
@@ -141,14 +140,14 @@ def sync_current_year_speeches(year: str | None = None, batch_size: int = 2000) 
                 if existing_info is None:
                     needs_update = True
                 elif existing_info["status"] == "UNEDITED":
-                    if new_status == "EDITED":
+                    # Checked for an edited version too: it is final, so a short one would stay
+                    if refuses_shrink(
+                        src_file, existing_info["count"], new_count_session, "the database"
+                    ):
+                        pass
+                    elif new_status == "EDITED":
                         needs_update = True
                         is_replacement = True
-                    elif new_count_session < existing_info["count"] * UNEDITED_SHRINK_LIMIT:
-                        print(
-                            f"Warning: Not replacing unedited session {src_file}: file has "
-                            f"{new_count_session} speeches, database {existing_info['count']}."
-                        )
                     elif _file_fingerprint(raw_speeches) != _db_fingerprint(session, src_file):
                         # Upstream changed the unedited sitting: a link, text, speaker, or a
                         # speech added (an overnight sitting completed next day) or removed
