@@ -12,6 +12,7 @@ from sqlalchemy import func
 
 from config import DATABASE_DIR, OUTPUT_DIR_PROCESSED, active_years
 from scripts.download_from_b2 import download_from_b2
+from src.load.data_version import mark_data_changed
 from src.load.database import SessionLocal
 from src.load.indexes import create_indexes
 from src.load.loader import (
@@ -384,6 +385,19 @@ def _sync_database_body(skip_download: bool = False) -> bool:
         err_msg = f"Lemma links building failed: {e}"
         print(f"Error: {err_msg}")
         errors.append(err_msg)
+
+    # Every run marks the data as changed, failed steps or not: the steps that succeeded have
+    # saved their rows, and the API's caches must not keep mixing them with old ones
+    meta_session = SessionLocal()
+    try:
+        mark_data_changed(meta_session)
+    except Exception as meta_err:
+        meta_session.rollback()
+        err_msg = f"Failed to record data_version in system_meta: {meta_err}"
+        print(f"Error: {err_msg}")
+        errors.append(err_msg)
+    finally:
+        meta_session.close()
 
     # Record successful sync timestamp in system_meta only if NO errors occurred
     if len(errors) == 0:

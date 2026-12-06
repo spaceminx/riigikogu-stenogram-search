@@ -14,6 +14,7 @@ from sqlalchemy import and_, func, literal, or_, select
 from config import MEMBERSHIP_DATES, STOPWORDS
 from src.api.lru import MISSING, LRUDict
 from src.api.roles import faction_names
+from src.load.data_version import data_version
 from src.load.database import SessionLocal, sqlite_phrase_count
 from src.load.models import (
     AgendaItem,
@@ -22,7 +23,6 @@ from src.load.models import (
     Person,
     Speech,
     SpeechTerm,
-    SystemMeta,
 )
 from src.transform.lemmatizer import lemmatize_text
 
@@ -35,20 +35,12 @@ _CLEAN_LEMMA_CHARS = ".,;:!?\"'()[]{}«»`~^/*+=<>@#$%&|\\_"
 _UNSET = object()
 
 
-def _get_last_sync_at(session) -> str | None:
-    try:
-        row = session.query(SystemMeta).filter_by(key="last_sync_at").first()
-        return row.value if row else None
-    except Exception:
-        return None
-
-
 EXPANSION_CACHE_MAX_SIZE = 50_000
 # One entry is a per-day map (~1,700 dates, ~140 KB); 256 entries stay under ~40 MB
 ACTIVITY_DENOMINATOR_CACHE_MAX_SIZE = 256
 
 _EXPANSION_CACHE: dict = {
-    "last_sync_at": _UNSET,
+    "data_version": _UNSET,
     "expansions": LRUDict(EXPANSION_CACHE_MAX_SIZE),
     "lemma_ids": LRUDict(EXPANSION_CACHE_MAX_SIZE),
     "person_lemmas": None,
@@ -57,16 +49,16 @@ _EXPANSION_CACHE: dict = {
 
 def clear_expansion_cache() -> None:
     """Clear cached lemma expansions and person lemmas."""
-    _EXPANSION_CACHE["last_sync_at"] = _UNSET
+    _EXPANSION_CACHE["data_version"] = _UNSET
     _EXPANSION_CACHE["expansions"].clear()
     _EXPANSION_CACHE["lemma_ids"].clear()
     _EXPANSION_CACHE["person_lemmas"] = None
 
 
 def _check_and_update_expansion_sync(session) -> None:
-    last_sync = _get_last_sync_at(session)
-    if _EXPANSION_CACHE["last_sync_at"] != last_sync:
-        _EXPANSION_CACHE["last_sync_at"] = last_sync
+    version = data_version(session)
+    if _EXPANSION_CACHE["data_version"] != version:
+        _EXPANSION_CACHE["data_version"] = version
         _EXPANSION_CACHE["expansions"].clear()
         _EXPANSION_CACHE["lemma_ids"].clear()
         _EXPANSION_CACHE["person_lemmas"] = None
@@ -1122,14 +1114,14 @@ def search_by_keyword(
 
 
 _ACTIVITY_DENOMINATOR_CACHE: dict = {
-    "last_sync_at": _UNSET,
+    "data_version": _UNSET,
     "denominators": LRUDict(ACTIVITY_DENOMINATOR_CACHE_MAX_SIZE),
 }
 
 
 def clear_activity_denominator_cache() -> None:
     """Clear in-memory cached activity denominator data."""
-    _ACTIVITY_DENOMINATOR_CACHE["last_sync_at"] = _UNSET
+    _ACTIVITY_DENOMINATOR_CACHE["data_version"] = _UNSET
     _ACTIVITY_DENOMINATOR_CACHE["denominators"].clear()
 
 
@@ -1194,9 +1186,9 @@ def _daily_denominators(
     speech_category: str | None,
 ) -> dict[str, int]:
     """Speech count per date for the given filters (no date range), cached until the next sync."""
-    last_sync = _get_last_sync_at(session)
-    if _ACTIVITY_DENOMINATOR_CACHE["last_sync_at"] != last_sync:
-        _ACTIVITY_DENOMINATOR_CACHE["last_sync_at"] = last_sync
+    version = data_version(session)
+    if _ACTIVITY_DENOMINATOR_CACHE["data_version"] != version:
+        _ACTIVITY_DENOMINATOR_CACHE["data_version"] = version
         _ACTIVITY_DENOMINATOR_CACHE["denominators"].clear()
 
     cache_key = (
@@ -1387,7 +1379,7 @@ def get_session_speeches(session_date: str) -> list[dict]:
         session.close()
 
 
-_OVERVIEW_CACHE: dict = {"data": None, "timestamp": 0.0, "last_sync_at": None}
+_OVERVIEW_CACHE: dict = {"data": None, "timestamp": 0.0, "data_version": None}
 _OVERVIEW_CACHE_TTL: float = 3600.0
 
 
@@ -1395,18 +1387,12 @@ def get_dashboard_overview() -> dict:
     """Return archive-wide speakers and the latest plenary sessions."""
     session = SessionLocal()
     try:
-        current_sync_at = None
-        try:
-            meta_row = session.query(SystemMeta).filter_by(key="last_sync_at").first()
-            if meta_row:
-                current_sync_at = meta_row.value
-        except Exception:
-            pass
+        version = data_version(session)
 
         now = time.time()
         if (
             _OVERVIEW_CACHE["data"] is not None
-            and _OVERVIEW_CACHE.get("last_sync_at") == current_sync_at
+            and _OVERVIEW_CACHE.get("data_version") == version
             and (now - _OVERVIEW_CACHE["timestamp"]) < _OVERVIEW_CACHE_TTL
         ):
             return _OVERVIEW_CACHE["data"]
@@ -1585,7 +1571,7 @@ def get_dashboard_overview() -> dict:
         result = {"speakers": speakers, "sessions": sessions, "activity": activity}
         _OVERVIEW_CACHE["data"] = result
         _OVERVIEW_CACHE["timestamp"] = now
-        _OVERVIEW_CACHE["last_sync_at"] = current_sync_at
+        _OVERVIEW_CACHE["data_version"] = version
         return result
     finally:
         session.close()

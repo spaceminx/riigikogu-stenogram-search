@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import text
 
 from config import MEMBERSHIP_DATES
-from src.api.votings import _get_last_sync_at
+from src.load.data_version import data_version
 from src.load.models import AgendaItem, Draft, Voting
 
 STATUS_GROUPS = ("in_process", "adopted", "rejected", "withdrawn", "lapsed", "other")
@@ -37,7 +37,7 @@ _SPEECH_COUNTS_SQL = text(
 )
 
 _UNSET = object()
-_CACHE: dict = {"last_sync_at": _UNSET, "items": None}
+_CACHE: dict = {"data_version": _UNSET, "items": None}
 _CACHE_LOCK = threading.Lock()
 
 
@@ -167,17 +167,17 @@ def build_draft_index(session) -> list[dict[str, Any]]:
 
 def get_draft_index(session) -> list[dict[str, Any]]:
     """The draft index, rebuilt after every database sync."""
-    last_sync = _get_last_sync_at(session)
+    version = data_version(session)
     with _CACHE_LOCK:
-        if _CACHE["items"] is None or _CACHE["last_sync_at"] != last_sync:
+        if _CACHE["items"] is None or _CACHE["data_version"] != version:
             _CACHE["items"] = build_draft_index(session)
-            _CACHE["last_sync_at"] = last_sync
+            _CACHE["data_version"] = version
         return _CACHE["items"]
 
 
 def clear_draft_cache() -> None:
     with _CACHE_LOCK:
-        _CACHE["last_sync_at"] = _UNSET
+        _CACHE["data_version"] = _UNSET
         _CACHE["items"] = None
 
 

@@ -4,7 +4,8 @@ from fastapi import HTTPException
 from sqlalchemy import func, or_
 
 from config import STOPWORDS
-from src.load.models import Lemma, Speech, SystemMeta
+from src.load.data_version import data_version
+from src.load.models import Lemma, Speech
 from src.transform.lemma_links import get_person_lemmas
 
 _UNSET = object()
@@ -13,7 +14,7 @@ MAX_SUGGESTION_DF_RATIO = 0.20
 SUGGEST_EXCLUDE = {"miski", "miks", "kaasa"}
 
 _SUGGEST_CACHE: dict = {
-    "last_sync_at": _UNSET,
+    "data_version": _UNSET,
     "total_speeches": None,
     "person_lemmas": None,
     "prefixes": OrderedDict(),
@@ -22,18 +23,10 @@ _SUGGEST_CACHE: dict = {
 
 def clear_suggest_cache() -> None:
     """Clear in-process suggestions cache."""
-    _SUGGEST_CACHE["last_sync_at"] = _UNSET
+    _SUGGEST_CACHE["data_version"] = _UNSET
     _SUGGEST_CACHE["total_speeches"] = None
     _SUGGEST_CACHE["person_lemmas"] = None
     _SUGGEST_CACHE["prefixes"].clear()
-
-
-def _get_last_sync_at(session) -> str | None:
-    try:
-        row = session.query(SystemMeta).filter_by(key="last_sync_at").first()
-        return row.value if row else None
-    except Exception:
-        return None
 
 
 def get_prefix_next(prefix: str) -> str:
@@ -66,10 +59,10 @@ def get_search_suggestions(
     clamped_limit = min(max(1, limit), 20)
     cache_key = (p_lower, clamped_limit)
 
-    last_sync = _get_last_sync_at(session)
-    if _SUGGEST_CACHE["last_sync_at"] != last_sync:
+    version = data_version(session)
+    if _SUGGEST_CACHE["data_version"] != version:
         clear_suggest_cache()
-        _SUGGEST_CACHE["last_sync_at"] = last_sync
+        _SUGGEST_CACHE["data_version"] = version
 
     if cache_key in _SUGGEST_CACHE["prefixes"]:
         _SUGGEST_CACHE["prefixes"].move_to_end(cache_key)

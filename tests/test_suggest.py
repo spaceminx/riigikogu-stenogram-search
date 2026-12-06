@@ -82,7 +82,7 @@ def test_suggest_headers_and_cache_invalidation():
         session.close()
 
     client.get("/suggest?prefix=ee")
-    assert _SUGGEST_CACHE["last_sync_at"] == "2026-10-20T00:00:00"
+    assert _SUGGEST_CACHE["data_version"].endswith("|2026-10-20T00:00:00")
 
 
 def test_suggest_filtering_and_ranking():

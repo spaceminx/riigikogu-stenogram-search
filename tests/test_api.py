@@ -1149,7 +1149,7 @@ def test_system_status_and_overview_cache_invalidates_on_last_sync_at():
 
         ov1 = get_dashboard_overview()
         assert _OVERVIEW_CACHE["data"] is not None
-        assert _OVERVIEW_CACHE["last_sync_at"] == now_iso
+        assert _OVERVIEW_CACHE["data_version"].endswith(f"|{now_iso}")
 
         # Add a new speech behind the scenes
         session = SessionLocal()
@@ -1185,10 +1185,10 @@ def test_system_status_and_overview_cache_invalidates_on_last_sync_at():
         # Both caches should invalidate and recompute!
         res3 = client.get("/system/status").json()
         assert res3["totals"]["speeches"] == init_speeches + 1
-        assert _STATUS_CACHE["last_sync_at"] == new_sync_iso
+        assert _STATUS_CACHE["data_version"].endswith(f"|{new_sync_iso}")
 
         _ov3 = get_dashboard_overview()
-        assert _OVERVIEW_CACHE["last_sync_at"] == new_sync_iso
+        assert _OVERVIEW_CACHE["data_version"].endswith(f"|{new_sync_iso}")
 
     finally:
         session = SessionLocal()

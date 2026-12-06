@@ -375,3 +375,67 @@ def test_activity_denominator_cache_invalidates_on_last_sync_at():
         session.commit()
         session.close()
         clear_activity_denominator_cache()
+
+
+def test_activity_denominator_cache_sees_a_sync_with_failed_steps():
+    """RV-14 of the 2026-12-05 audit: a sync with a failed step does not move last_sync_at, but
+    its other steps saved rows. The share must not divide new mentions by an old total."""
+    from src.load.data_version import DATA_VERSION, mark_data_changed
+
+    clear_activity_denominator_cache()
+    session = SessionLocal()
+    session.merge(Lemma(id=888006, lemma="tühjendus"))
+    session.merge(SystemMeta(key="last_sync_at", value="2026-10-19 10:00:00"))
+    session.merge(
+        Speech(
+            id=888051,
+            date="2024-09-10",
+            time="1000",
+            source_file="2024-09-10_1000.api",
+            source_url="https://stenogrammid.riigikogu.ee/et/888051",
+            speaker="Speaker A",
+            text="Tühjendus.",
+            text_lemmas="tühjendus",
+        )
+    )
+    session.merge(SpeechTerm(speech_id=888051, lemma_id=888006, count=1))
+    session.commit()
+    session.close()
+
+    def september():
+        res = keyword_activity("tühjendus", interval="monthly")
+        return next((x["count"], x["total"]) for x in res if x["month"] == "2024-09")
+
+    try:
+        assert september() == (1, 1)
+        # A partial sync: a second speech with the word, last_sync_at not moved
+        session = SessionLocal()
+        session.merge(
+            Speech(
+                id=888052,
+                date="2024-09-15",
+                time="1000",
+                source_file="2024-09-15_1000.api",
+                source_url="https://stenogrammid.riigikogu.ee/et/888052",
+                speaker="Speaker B",
+                text="Tühjendus jälle.",
+                text_lemmas="tühjendus jälle",
+            )
+        )
+        session.merge(SpeechTerm(speech_id=888052, lemma_id=888006, count=1))
+        session.commit()
+        mark_data_changed(session)
+        session.close()
+
+        assert september() == (2, 2)  # not 2 mentions in a month of 1 speech
+    finally:
+        session = SessionLocal()
+        session.query(SpeechTerm).filter(SpeechTerm.speech_id.in_([888051, 888052])).delete()
+        session.query(Speech).filter(Speech.id.in_([888051, 888052])).delete()
+        session.query(Lemma).filter(Lemma.id == 888006).delete()
+        session.query(SystemMeta).filter(
+            SystemMeta.key.in_(["last_sync_at", DATA_VERSION])
+        ).delete()
+        session.commit()
+        session.close()
+        clear_activity_denominator_cache()

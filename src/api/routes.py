@@ -62,6 +62,7 @@ from src.api.votings import (
     is_technical_voting,
     is_technical_voting_clause,
 )
+from src.load.data_version import data_version
 from src.load.database import SessionLocal
 from src.load.models import (
     AgendaItem,
@@ -1774,7 +1775,7 @@ def get_voting_detail(voting_uuid: str):
 _STATUS_CACHE: dict = {
     "data": None,
     "timestamp": 0.0,
-    "last_sync_at": None,
+    "data_version": None,
 }
 _STATUS_CACHE_TTL: float = 300.0
 
@@ -1826,11 +1827,12 @@ def system_status():
         except Exception:
             pass
 
+        version = data_version(session)
         now = time.time()
         cached = _STATUS_CACHE["data"]
         cache_valid = (
             cached is not None
-            and _STATUS_CACHE.get("last_sync_at") == last_sync_at
+            and _STATUS_CACHE.get("data_version") == version
             and (now - _STATUS_CACHE["timestamp"]) < _STATUS_CACHE_TTL
         )
 
@@ -1885,7 +1887,7 @@ def system_status():
                 "latest_session_status": latest_session_status,
             }
             _STATUS_CACHE["timestamp"] = now
-            _STATUS_CACHE["last_sync_at"] = last_sync_at
+            _STATUS_CACHE["data_version"] = version
 
         days_since_latest = None
         if latest_date:
@@ -2282,7 +2284,7 @@ def get_draft_speeches(
         session.close()
 
 
-_SITEMAP_CACHE: dict = {"xml": None, "last_sync_at": object()}
+_SITEMAP_CACHE: dict = {"xml": None, "data_version": object()}
 
 
 def _generate_sitemap_xml(session) -> str:
@@ -2388,21 +2390,15 @@ def _generate_sitemap_xml(session) -> str:
 
 @router.get("/sitemap.xml", response_class=Response)
 def get_sitemap():
-    """Return sitemap.xml cached in-memory and invalidated when last_sync_at changes."""
+    """Return sitemap.xml cached in-memory and invalidated when the data changes."""
     session = SessionLocal()
     try:
-        last_sync = None
-        try:
-            meta_row = session.query(SystemMeta).filter_by(key="last_sync_at").first()
-            if meta_row:
-                last_sync = meta_row.value
-        except Exception:
-            last_sync = None
+        version = data_version(session)
 
-        if _SITEMAP_CACHE["xml"] is None or _SITEMAP_CACHE["last_sync_at"] != last_sync:
+        if _SITEMAP_CACHE["xml"] is None or _SITEMAP_CACHE["data_version"] != version:
             xml_content = _generate_sitemap_xml(session)
             _SITEMAP_CACHE["xml"] = xml_content
-            _SITEMAP_CACHE["last_sync_at"] = last_sync
+            _SITEMAP_CACHE["data_version"] = version
 
         return Response(
             content=_SITEMAP_CACHE["xml"],

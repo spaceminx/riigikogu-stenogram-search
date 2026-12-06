@@ -14,10 +14,10 @@ from src.api.roles import (
     role_condition,
 )
 from src.api.votings import (
-    _get_last_sync_at,
     get_faction_vote_participation,
     get_member_vote_participation,
 )
+from src.load.data_version import data_version
 from src.load.database import SessionLocal
 from src.load.models import Attendance, AttendanceCheck
 
@@ -54,19 +54,19 @@ def get_active_members_data() -> tuple[set[str], dict[str, int], dict[str, str]]
         return set(), {}, {}
 
 
-_KNOWN_FACTIONS_CACHE: dict = {"last_sync_at": None, "names": None}
+_KNOWN_FACTIONS_CACHE: dict = {"data_version": None, "names": None}
 
 
 def clear_known_factions_cache() -> None:
-    _KNOWN_FACTIONS_CACHE["last_sync_at"] = None
+    _KNOWN_FACTIONS_CACHE["data_version"] = None
     _KNOWN_FACTIONS_CACHE["names"] = None
 
 
 def _known_factions(session) -> set[str]:
     """Canonical names of every faction in the attendance rows or the current factions map."""
-    last_sync = _get_last_sync_at(session)
+    version = data_version(session)
     names = _KNOWN_FACTIONS_CACHE["names"]
-    if names is None or _KNOWN_FACTIONS_CACHE["last_sync_at"] != last_sync:
+    if names is None or _KNOWN_FACTIONS_CACHE["data_version"] != version:
         rows = (
             session.query(canonical_faction_expression(Attendance.faction))
             .filter(Attendance.faction != "", Attendance.faction.isnot(None))
@@ -77,7 +77,7 @@ def _known_factions(session) -> set[str]:
         names.update(get_active_members_data()[2].values())
         names.add(NO_FACTION)
         _KNOWN_FACTIONS_CACHE["names"] = names
-        _KNOWN_FACTIONS_CACHE["last_sync_at"] = last_sync
+        _KNOWN_FACTIONS_CACHE["data_version"] = version
     return names
 
 

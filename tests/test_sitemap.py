@@ -167,7 +167,7 @@ def test_sitemap_xml_endpoint():
 
     third_response = client.get("/sitemap.xml")
     assert third_response.status_code == 200
-    assert _SITEMAP_CACHE["last_sync_at"] == "2024-03-15T12:00:00Z"
+    assert _SITEMAP_CACHE["data_version"].endswith("|2024-03-15T12:00:00Z")
 
 
 def test_sitemap_is_cacheable():

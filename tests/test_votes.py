@@ -563,6 +563,7 @@ def test_load_votes_to_database_db_error_and_sync_database(tmp_path):
             side_effect=RuntimeError("Vote loader failed"),
         ),
         patch("scripts.sync_database.SessionLocal") as mock_meta_session_cls,
+        patch("scripts.sync_database.mark_data_changed") as mark_data_changed,
     ):
         mock_meta_session = MagicMock()
         mock_meta_session_cls.return_value = mock_meta_session
@@ -570,6 +571,8 @@ def test_load_votes_to_database_db_error_and_sync_database(tmp_path):
         assert ok is False
         mock_meta_session.add.assert_not_called()
         mock_meta_session.commit.assert_not_called()
+        # the steps that ran saved their rows: the API's caches must see that (RV-14)
+        mark_data_changed.assert_called_once()
 
 
 def test_missing_votes_do_not_fail_speech_integrity():
