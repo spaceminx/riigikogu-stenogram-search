@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -6,6 +6,7 @@ import {
   Routes,
   useLocation,
   useNavigate,
+  useNavigationType,
   useParams,
   useSearchParams,
 } from "react-router-dom";
@@ -143,6 +144,25 @@ function PageTitlebar({ memberships = [] }) {
   );
 }
 
+// A new page opens at its top with focus on its title bar, so keyboard and screen reader users
+// learn that the page changed (audit RV-17). Back and forward keep the browser's own position,
+// and an address with an anchor scrolls to that anchor.
+function NewPageFocus() {
+  const { pathname, hash } = useLocation();
+  const navigationType = useNavigationType();
+  const shown = useRef(pathname);
+
+  useEffect(() => {
+    if (shown.current === pathname) return;
+    shown.current = pathname;
+    if (hash || navigationType === "POP") return;
+    window.scrollTo(0, 0);
+    document.getElementById("sisu")?.focus({ preventScroll: true });
+  }, [pathname, hash, navigationType]);
+
+  return null;
+}
+
 function PersonRoute({ theme, onOpenMethodology }) {
   const { uuid } = useParams();
   return <PersonView key={uuid} theme={theme} onOpenMethodology={onOpenMethodology} />;
@@ -207,6 +227,7 @@ function AppContent() {
   return (
     <div className="app-container">
       <LegacyRedirectHandler />
+      <NewPageFocus />
 
       {/* Focus moves without a "#sisu" in the address, which the router would take as navigation */}
       <a
