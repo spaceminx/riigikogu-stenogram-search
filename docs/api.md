@@ -34,3 +34,5 @@ API documentation is available at:
 - **System Info & Overview:**
   - `GET /overview` — Platform summary metrics, active MPs, and recent speech count.
   - `GET /system/status` and `GET /memberships` — System health, data bounds, and parliamentary memberships.
+  - `POST /system/hit` — The site's anonymous page-view count: `{"path", "source"}`, at most 1 KB. Only the site's own page paths are counted, a `source` (utm_source) only of letters, digits and `_.-`, and at most 2000 new (hour, path, source) rows an hour.
+  - `GET /system/analytics` — Those hourly counts as JSON or `format=csv`, newest first, at most `limit` rows (default 10 000, at most 50 000), filtered by `from`/`to` (YYYY-MM-DD). Needs `Authorization: Bearer <ANALYTICS_TOKEN>` from the API's `.env`; without the setting the endpoint answers 404.

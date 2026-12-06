@@ -1,3 +1,4 @@
+import hmac
 import json
 import logging
 import os
@@ -5,7 +6,8 @@ import time
 from datetime import UTC, date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from pydantic import AfterValidator
 from sqlalchemy import and_, case, exists, func, or_, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
@@ -2422,13 +2424,41 @@ def get_robots():
     )
 
 
+# A hit is {"path": ..., "source": ...}; anything bigger is not one
+HIT_BODY_LIMIT = 1024
+
+
 @router.post("/system/hit", status_code=204)
-def record_page_hit(payload: dict):
+async def record_page_hit(request: Request):
     """Record an anonymous aggregate page-view hit (hour, path, optional utm_source)."""
     from .analytics import record_hit
 
-    record_hit(str(payload.get("path", "/")), str(payload.get("source", "")))
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > HIT_BODY_LIMIT:
+            return Response(status_code=413)
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return Response(status_code=400)
+    if not isinstance(payload, dict):
+        return Response(status_code=400)
+    await run_in_threadpool(
+        record_hit, str(payload.get("path", "/")), str(payload.get("source", ""))
+    )
     return Response(status_code=204)
+
+
+def _analytics_allowed(authorization: str | None) -> None:
+    """The counts are for the site's owner: they need ANALYTICS_TOKEN as a Bearer token, and
+    without the setting there is no such page."""
+    token = os.environ.get("ANALYTICS_TOKEN", "")
+    if not token:
+        raise HTTPException(status_code=404, detail="Not Found")
+    given = (authorization or "").removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(given.encode(), token.encode()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
 
 
 @router.get("/system/analytics")
@@ -2436,14 +2466,14 @@ def get_analytics(
     date_from: str | None = Query(None, alias="from"),
     date_to: str | None = Query(None, alias="to"),
     fmt: str = Query("json", alias="format"),
+    limit: int = Query(10_000, ge=1, le=50_000),
+    authorization: str | None = Header(None),
 ):
-    """Return hourly anonymous page-view aggregates as JSON or CSV."""
-    from .analytics import query_analytics
+    """Return hourly anonymous page-view aggregates as JSON or CSV, newest first."""
+    from .analytics import query_analytics, to_csv
 
-    rows = query_analytics(date_from, date_to)
+    _analytics_allowed(authorization)
+    rows = query_analytics(date_from, date_to, limit=limit)
     if fmt == "csv":
-        lines = ["hour,path,source,count"] + [
-            f"{r['hour']},{r['path']},{r['source']},{r['count']}" for r in rows
-        ]
-        return Response(content="\n".join(lines) + "\n", media_type="text/csv; charset=utf-8")
+        return Response(content=to_csv(rows), media_type="text/csv; charset=utf-8")
     return {"rows": rows}
