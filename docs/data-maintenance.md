@@ -160,6 +160,8 @@ Resolves MP UUIDs across speeches in historical JSONL datasets and the SQLite da
    python scripts/repair_speaker_uuids.py --apply --upload --db database/riigikogu.sqlite
    ```
 
+   It also recomputes every saved `speaker_faction` from `factions_map.json`, so run it after the faction periods or the rule change. The day one period ends and the next begins belongs to the one beginning, a short non-affiliated wait before joining a faction to the faction joined (as votes and attendance are booked), and a speech in a minister role has no faction.
+
 ### Ignored Sessions Removal (`remove_ignored_sessions.py`)
 Removes duplicate or ignored session verbatims (e.g. verbatim `202103250048` covering the night of 2021-03-24) from yearly JSONL datasets and the SQLite database:
 1. Download target year dataset from Backblaze B2:

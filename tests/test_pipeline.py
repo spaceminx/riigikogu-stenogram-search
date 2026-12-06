@@ -118,6 +118,29 @@ def test_get_faction_for_date_lookup():
     assert get_faction_for_date(faction_map, "Tundmatu Liige", "2020-05-01") is None
 
 
+def test_a_shared_boundary_day_goes_to_the_faction_joined():
+    """RV-43 of the 2026-12-05 audit: the day one period ends and the next begins went to the
+    earlier one, so the first sitting of a composition had every speaker non-affiliated."""
+    none = "Fraktsiooni mittekuuluvad Riigikogu liikmed"
+    reform = "Eesti Reformierakonna fraktsioon"
+    shared = {"A": [{"faction": none, "start": "2023-03-01", "end": "2023-04-10"}]}
+    shared["A"].append({"faction": reform, "start": "2023-04-10", "end": "2099-12-31"})
+    assert get_faction_for_date(shared, "A", "2023-04-10") == reform
+    # the wait before the faction admitted the member, as votes and attendance count it
+    wait = {
+        "B": [
+            {"faction": none, "start": "2023-04-01", "end": "2023-04-11"},
+            {"faction": reform, "start": "2023-04-11", "end": "2099-12-31"},
+        ]
+    }
+    assert get_faction_for_date(wait, "B", "2023-04-10") == reform
+    # a minister on the day of the oath, the faction period ending that day
+    oath = {"C": [{"faction": reform, "start": "2023-04-10", "end": "2024-07-23"}]}
+    assert get_faction_for_date(oath, "C", "2024-07-23", "Kliimaminister") is None
+    assert get_faction_for_date(oath, "C", "2024-07-23") == reform
+    assert get_faction_for_date(oath, "C", "2024-07-23", "Peaministrikandidaat") == reform
+
+
 def test_loader_replaces_unedited_session(tmp_path, monkeypatch):
     create_tables()
     monkeypatch.setattr("src.load.loader.OUTPUT_DIR_PROCESSED", str(tmp_path))
@@ -3053,3 +3076,41 @@ def test_a_new_sitting_stopped_mid_write_leaves_the_year_file_as_it_was(tmp_path
     save_session_to_jsonl("2026", "2026-11-04_1000.api", new)
     rows = [json.loads(line) for line in year_file.read_text(encoding="utf-8").splitlines()]
     assert [r["text"] for r in rows] == ["vana", "uus 0", "uus 1", "uus 2", "uus 3", "uus 4"]
+
+
+def test_repair_recomputes_a_saved_faction_from_the_periods(tmp_path):
+    """RV-43: a speech saved under the old rule gets the faction the current rule gives."""
+    from scripts.repair_speaker_uuids import repair_speaker_uuids
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    uuid = "u-1"
+    (data_dir / "persons.json").write_text(
+        json.dumps([{"uuid": uuid, "full_name": "Kristen Michal"}]), encoding="utf-8"
+    )
+    periods = {
+        "Kristen Michal": [
+            {
+                "faction": "Eesti Reformierakonna fraktsioon",
+                "start": "2023-04-10",
+                "end": "2024-07-23",
+            }
+        ]
+    }
+    (data_dir / "factions_map.json").write_text(json.dumps(periods), encoding="utf-8")
+    row = {
+        "date": "2024-07-23",
+        "source_file": "2024-07-23_1000.api",
+        "speaker": "Kristen Michal",
+        "speaker_role": "Peaminister",
+        "speaker_faction": "Eesti Reformierakonna fraktsioon",
+        "speaker_uuid": uuid,
+        "ems_id": uuid,
+        "speech_key": "k",
+        "text": "Tere",
+    }
+    (data_dir / "2024.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    res = repair_speaker_uuids(data_dir=str(data_dir), dry_run=False)
+    assert res["needed_repair"] == 1
+    saved = json.loads((data_dir / "2024.jsonl").read_text(encoding="utf-8"))
+    assert saved["speaker_faction"] is None

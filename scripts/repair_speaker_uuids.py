@@ -147,10 +147,23 @@ def repair_speaker_uuids(
                         if (effective_uuid and uuid_to_name_map)
                         else effective_speaker
                     )
-                    new_faction = get_faction_for_date(faction_map, canon_name, date_str)
+                    new_faction = get_faction_for_date(
+                        faction_map, canon_name, date_str, effective_role
+                    )
                 else:
                     effective_uuid = uuid_val
                     new_faction = faction_val
+                    # Recomputed from the current faction periods, so a changed rule or period
+                    # reaches speeches already saved (RV-43); a name the map lacks keeps its value
+                    canon_name = (
+                        uuid_to_name_map.get(uuid_val)
+                        if (uuid_val and uuid_to_name_map)
+                        else effective_speaker
+                    )
+                    if canon_name in faction_map:
+                        new_faction = get_faction_for_date(
+                            faction_map, canon_name, date_str, effective_role
+                        )
 
                 # Check if JSONL values changed
                 if (

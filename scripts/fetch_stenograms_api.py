@@ -15,6 +15,7 @@ import requests
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from config import IGNORED_VERBATIMS, OUTPUT_DIR_PROCESSED, START_DATE, UNEDITED_REFETCH_DAYS
+from src.api.factions import _joined_period
 from src.fetch_models import (
     RichMeeting,
     UpstreamSchemaError,
@@ -200,13 +201,26 @@ def split_speaker_role(full_name: str) -> tuple[str, str | None]:
     return name, role
 
 
-def get_faction_for_date(faction_map: dict, name: str, date_str: str) -> str | None:
-    """Find member's political faction on a given session date from faction history."""
+def get_faction_for_date(
+    faction_map: dict, name: str, date_str: str, role: str | None = None
+) -> str | None:
+    """Find member's political faction on a given session date from faction history.
+
+    Upstream periods share the day one ends and the next begins; that day belongs to the one
+    beginning, and a short non-affiliated wait before joining a faction to the faction joined,
+    as votes and attendance are booked (src.api.factions.joining_windows). A minister speaks
+    for the government, with no faction, also on the day of the oath (RV-43 of the 2026-12-05
+    audit: the first sitting of a composition had every speaker non-affiliated).
+    """
+    if role and role.strip().lower().endswith("minister"):  # not "Peaministrikandidaat"
+        return None
     history = faction_map.get(name, [])
-    for h in history:
-        if h["start"] <= date_str <= h["end"]:
-            return h["faction"]
-    return None
+    covering = [h for h in history if h["start"] <= date_str <= h["end"]]
+    if not covering:
+        return None
+    period = max(covering, key=lambda h: h["start"])
+    joined = _joined_period(period, history)
+    return (joined or period)["faction"]
 
 
 _logged_name_changes: set[tuple[str, str]] = set()
@@ -710,7 +724,9 @@ def parse_meeting_speeches(
                     if (speaker_uuid and uuid_to_name_map)
                     else speaker_name
                 )
-                speaker_faction = get_faction_for_date(faction_map, canonical_name, date_formatted)
+                speaker_faction = get_faction_for_date(
+                    faction_map, canonical_name, date_formatted, speaker_role
+                )
 
                 if lemma_cache is not None and raw_text in lemma_cache:
                     lemmas = lemma_cache[raw_text]
@@ -787,7 +803,7 @@ def parse_meeting_speeches(
                         else speaker_name
                     )
                     speaker_faction = get_faction_for_date(
-                        faction_map, canonical_name, date_formatted
+                        faction_map, canonical_name, date_formatted, speaker_role
                     )
 
                     if lemma_cache is not None and raw_text in lemma_cache:
