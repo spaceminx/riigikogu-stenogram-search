@@ -8,6 +8,7 @@ import {
   getSeatCounts,
   getSeatSegments,
   isFullTerm,
+  SEAT_LABELS,
   joinedLater,
   sortLeadersFirst,
   splitMembers,
@@ -114,6 +115,12 @@ describe("factionsUtils", () => {
     assert.deepStrictEqual(
       getSeatSegments({ coalition: 48, opposition: 53, none: 0 }).map((s) => s.key),
       ["coalition", "opposition"]
+    );
+    // every part of the bar is named under it
+    const keys = getSeatSegments({ coalition: 1, opposition: 1, none: 1 }).map((s) => s.key);
+    assert.deepStrictEqual(
+      keys.map((k) => SEAT_LABELS[k]),
+      ["Koalitsioon", "Opositsioon", "Fraktsiooni mittekuuluvad"]
     );
   });
 

@@ -63,6 +63,13 @@ export function getSeatSegments(counts) {
   ].filter((s) => s.value > 0);
 }
 
+// Names under the seat bar, by segment key
+export const SEAT_LABELS = {
+  coalition: "Koalitsioon",
+  opposition: "Opositsioon",
+  nonaligned: "Fraktsiooni mittekuuluvad",
+};
+
 export const ROLE_LABELS = {
   coalition: "Koalitsioonis",
   opposition: "Opositsioonis",
