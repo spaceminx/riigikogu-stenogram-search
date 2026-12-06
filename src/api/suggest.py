@@ -1,9 +1,8 @@
-from collections import OrderedDict
-
 from fastapi import HTTPException
 from sqlalchemy import func, or_
 
 from config import STOPWORDS
+from src.api.lru import MISSING, LRUDict
 from src.load.data_version import data_version
 from src.load.models import Lemma, Speech
 from src.transform.lemma_links import get_person_lemmas
@@ -17,7 +16,9 @@ _SUGGEST_CACHE: dict = {
     "data_version": _UNSET,
     "total_speeches": None,
     "person_lemmas": None,
-    "prefixes": OrderedDict(),
+    # LRUDict: a separate check and read raced with an eviction or a clear in another request
+    # thread and gave a 500 (RV-49 of the 2026-12-05 audit)
+    "prefixes": LRUDict(_CACHE_MAX_SIZE),
 }
 
 
@@ -64,21 +65,23 @@ def get_search_suggestions(
         clear_suggest_cache()
         _SUGGEST_CACHE["data_version"] = version
 
-    if cache_key in _SUGGEST_CACHE["prefixes"]:
-        _SUGGEST_CACHE["prefixes"].move_to_end(cache_key)
-        return [dict(item) for item in _SUGGEST_CACHE["prefixes"][cache_key]]
+    cached = _SUGGEST_CACHE["prefixes"].get(cache_key, MISSING)
+    if cached is not MISSING:
+        return [dict(item) for item in cached]
 
-    if _SUGGEST_CACHE["total_speeches"] is None:
-        _SUGGEST_CACHE["total_speeches"] = session.query(func.count(Speech.id)).scalar() or 0
+    # Read once into locals: a clear in another thread may set the cached value back to None
     total_speeches = _SUGGEST_CACHE["total_speeches"]
+    if total_speeches is None:
+        total_speeches = session.query(func.count(Speech.id)).scalar() or 0
+        _SUGGEST_CACHE["total_speeches"] = total_speeches
 
-    if _SUGGEST_CACHE["person_lemmas"] is None:
-        try:
-            conn = session.connection()
-            _SUGGEST_CACHE["person_lemmas"] = get_person_lemmas(conn=conn)
-        except Exception:
-            _SUGGEST_CACHE["person_lemmas"] = set()
     person_lemmas = _SUGGEST_CACHE["person_lemmas"]
+    if person_lemmas is None:
+        try:
+            person_lemmas = get_person_lemmas(conn=session.connection())
+        except Exception:
+            person_lemmas = set()
+        _SUGGEST_CACHE["person_lemmas"] = person_lemmas
 
     p_next = get_prefix_next(p_lower)
 
@@ -133,8 +136,6 @@ def get_search_suggestions(
             }
         )
 
-    _SUGGEST_CACHE["prefixes"][cache_key] = results
-    if len(_SUGGEST_CACHE["prefixes"]) > _CACHE_MAX_SIZE:
-        _SUGGEST_CACHE["prefixes"].popitem(last=False)
+    _SUGGEST_CACHE["prefixes"][cache_key] = results  # evicts the oldest past the limit
 
     return results

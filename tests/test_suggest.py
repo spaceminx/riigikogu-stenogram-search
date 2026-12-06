@@ -379,3 +379,49 @@ def test_suggest_exclude_ambiguous():
         assert "kaasa" not in terms_kaa
     finally:
         session.close()
+
+
+def test_suggestions_survive_evictions_and_clears_in_other_threads(monkeypatch):
+    """RV-49 of the 2026-12-05 audit: a lookup racing an eviction or a clear gave a 500."""
+    import sys
+    import threading
+
+    import src.api.suggest as suggest
+    from src.api.lru import LRUDict
+
+    monkeypatch.setitem(suggest._SUGGEST_CACHE, "prefixes", LRUDict(4))
+    errors = []
+    stop = threading.Event()
+
+    def ask(n):
+        session = SessionLocal()
+        try:
+            for i in range(60):
+                suggest.get_search_suggestions(
+                    ["õp", "ee", "ka", "ri", "pa", "ma"][(i + n) % 6], session=session
+                )
+        except Exception as err:  # noqa: BLE001
+            errors.append(err)
+        finally:
+            session.close()
+
+    def clear():
+        while not stop.is_set():
+            suggest._SUGGEST_CACHE["total_speeches"] = None
+            suggest._SUGGEST_CACHE["prefixes"].clear()
+
+    old = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        clearer = threading.Thread(target=clear)
+        clearer.start()
+        workers = [threading.Thread(target=ask, args=(n,)) for n in range(8)]
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join()
+        stop.set()
+        clearer.join()
+    finally:
+        sys.setswitchinterval(old)
+    assert errors == []
