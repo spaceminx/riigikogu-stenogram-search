@@ -14,7 +14,7 @@ from sqlalchemy import and_, func, literal, or_, select
 from config import MEMBERSHIP_DATES, STOPWORDS
 from src.api.lru import MISSING, LRUDict
 from src.api.roles import faction_names
-from src.load.database import SessionLocal
+from src.load.database import SessionLocal, sqlite_phrase_count
 from src.load.models import (
     AgendaItem,
     Lemma,
@@ -554,6 +554,46 @@ def build_phrase_filter_clause(phrase: QueryPhrase, text_col=Speech.text_lemmas)
     return func.phrase_match(text_col, phrase.pattern)
 
 
+def mention_parts(groups: list) -> tuple[list[str], list[QueryPhrase]]:
+    """What a speech's mention count is made of: the lemmas of the words searched on their own
+    (each occurrence counts) and the quoted phrases (each occurrence of the whole phrase counts,
+    not of its words). A plain list as a group is all words."""
+    words: set[str] = set()
+    phrases: list[QueryPhrase] = []
+    for g in groups:
+        terms = g.unquoted_terms if isinstance(g, QueryGroup) else g
+        words.update(lemma for term in terms for lemma in term)
+        phrases.extend(getattr(g, "phrases", []))
+    return sorted(words), phrases
+
+
+def phrase_count_expr(phrases: list[QueryPhrase], text_col=Speech.text_lemmas):
+    """SQL: how many times the phrases occur in a speech, together."""
+    total = literal(0)
+    for p in phrases:
+        total = total + func.phrase_count(text_col, p.pattern)
+    return total
+
+
+def count_phrases(text_lemmas: str | None, phrases: list[QueryPhrase]) -> int:
+    """phrase_count_expr for a speech already loaded."""
+    return sum(sqlite_phrase_count(text_lemmas, p.pattern) for p in phrases)
+
+
+def word_counts_subquery(session, words: list[str]):
+    """Per speech, the occurrences of `words` summed (speech_id, n)."""
+    return (
+        session.query(
+            SpeechTerm.speech_id.label("speech_id"),
+            func.sum(SpeechTerm.count).label("n"),
+        )
+        .join(Lemma, SpeechTerm.lemma_id == Lemma.id)
+        .filter(Lemma.lemma.in_(words))
+        .group_by(SpeechTerm.speech_id)
+        .subquery()
+    )
+
+
 def _split_group_phrases_and_words(group_str: str) -> tuple[list[str], str]:
     """Split a comma group into quoted phrase strings and unquoted remainder.
 
@@ -924,32 +964,33 @@ def search_by_keyword(
         )
 
         all_lemmas = [lemma for group in groups for term in group for lemma in term]
+        # A quoted phrase counts as a whole, not as the sum of its words
+        count_words, count_phrases_ = mention_parts(groups)
 
         if sort_by == "match_count_desc":
             # Sum the counts on speech_terms alone and sort ids, then load one page of rows.
             # Grouping whole Speech rows (text, text_lemmas) before LIMIT took 7-17 s on prod.
-            counts = (
-                session.query(
-                    SpeechTerm.speech_id.label("speech_id"),
-                    func.sum(SpeechTerm.count).label("match_count"),
+            if not count_phrases_:
+                counts = word_counts_subquery(session, count_words)
+                match_count = counts.c.n
+                page_query = session.query(Speech.id, match_count).join(
+                    counts, counts.c.speech_id == Speech.id
                 )
-                .join(Lemma, SpeechTerm.lemma_id == Lemma.id)
-                .filter(Lemma.lemma.in_(all_lemmas))
-                .group_by(SpeechTerm.speech_id)
-                .subquery()
-            )
-            page_query = (
-                session.query(Speech.id, counts.c.match_count)
-                .join(counts, counts.c.speech_id == Speech.id)
-                .filter(or_(*matching_conditions))
-            )
+            elif count_words:
+                counts = word_counts_subquery(session, count_words)
+                match_count = func.coalesce(counts.c.n, 0) + phrase_count_expr(count_phrases_)
+                page_query = session.query(Speech.id, match_count).outerjoin(
+                    counts, counts.c.speech_id == Speech.id
+                )
+            else:
+                match_count = phrase_count_expr(count_phrases_)
+                page_query = session.query(Speech.id, match_count)
+            page_query = page_query.filter(or_(*matching_conditions))
             if speech_filters:
                 page_query = page_query.filter(*speech_filters)
 
             page = (
-                page_query.order_by(
-                    counts.c.match_count.desc(), Speech.date.desc(), Speech.id.desc()
-                )
+                page_query.order_by(match_count.desc(), Speech.date.desc(), Speech.id.desc())
                 .offset(offset)
                 .limit(limit)
                 .all()
@@ -983,16 +1024,24 @@ def search_by_keyword(
                     s.id: s
                     for s in session.query(Speech).filter(Speech.id.in_(matching_speech_ids)).all()
                 }
-                match_counts = dict(
-                    session.query(SpeechTerm.speech_id, func.sum(SpeechTerm.count))
-                    .join(Lemma, SpeechTerm.lemma_id == Lemma.id)
-                    .filter(SpeechTerm.speech_id.in_(matching_speech_ids))
-                    .filter(Lemma.lemma.in_(all_lemmas))
-                    .group_by(SpeechTerm.speech_id)
-                    .all()
+                match_counts = (
+                    dict(
+                        session.query(SpeechTerm.speech_id, func.sum(SpeechTerm.count))
+                        .join(Lemma, SpeechTerm.lemma_id == Lemma.id)
+                        .filter(SpeechTerm.speech_id.in_(matching_speech_ids))
+                        .filter(Lemma.lemma.in_(count_words))
+                        .group_by(SpeechTerm.speech_id)
+                        .all()
+                    )
+                    if count_words
+                    else {}
                 )
                 results = [
-                    (speeches_by_id[s_id], match_counts.get(s_id, 0))
+                    (
+                        speeches_by_id[s_id],
+                        match_counts.get(s_id, 0)
+                        + count_phrases(speeches_by_id[s_id].text_lemmas, count_phrases_),
+                    )
                     for s_id in matching_speech_ids
                     if s_id in speeches_by_id
                 ]
@@ -1582,32 +1631,44 @@ def keyword_top_speakers(
             speech_category=speech_category,
         )
 
-        all_lemmas = [lemma for group in groups for term in group for lemma in term]
         group_expr = func.coalesce(Speech.speaker_uuid, Speech.speaker)
+        # A quoted phrase counts as a whole, not as the sum of its words
+        words, phrases = mention_parts(groups)
 
-        query_builder = (
-            session.query(
+        if not phrases:
+            total = func.sum(SpeechTerm.count)
+            query_builder = (
+                session.query(
+                    func.max(Speech.speaker_uuid).label("speaker_uuid"),
+                    func.max(Speech.speaker).label("speaker_name"),
+                    func.max(Person.full_name).label("person_full_name"),
+                    total.label("total_count"),
+                )
+                .outerjoin(Person, Speech.speaker_uuid == Person.uuid)
+                .join(SpeechTerm, Speech.id == SpeechTerm.speech_id)
+                .join(Lemma, SpeechTerm.lemma_id == Lemma.id)
+                .filter(Lemma.lemma.in_(words))
+            )
+        else:
+            per_speech = phrase_count_expr(phrases)
+            counts = word_counts_subquery(session, words) if words else None
+            if counts is not None:
+                per_speech = per_speech + func.coalesce(counts.c.n, 0)
+            total = func.sum(per_speech)
+            query_builder = session.query(
                 func.max(Speech.speaker_uuid).label("speaker_uuid"),
                 func.max(Speech.speaker).label("speaker_name"),
                 func.max(Person.full_name).label("person_full_name"),
-                func.sum(SpeechTerm.count).label("total_count"),
-            )
-            .outerjoin(Person, Speech.speaker_uuid == Person.uuid)
-            .join(SpeechTerm, Speech.id == SpeechTerm.speech_id)
-            .join(Lemma, SpeechTerm.lemma_id == Lemma.id)
-            .filter(or_(*matching_conditions))
-            .filter(Lemma.lemma.in_(all_lemmas))
-        )
+                total.label("total_count"),
+            ).outerjoin(Person, Speech.speaker_uuid == Person.uuid)
+            if counts is not None:
+                query_builder = query_builder.outerjoin(counts, counts.c.speech_id == Speech.id)
 
+        query_builder = query_builder.filter(or_(*matching_conditions))
         if speech_filters:
             query_builder = query_builder.filter(*speech_filters)
 
-        results = (
-            query_builder.group_by(group_expr)
-            .order_by(func.sum(SpeechTerm.count).desc())
-            .limit(limit)
-            .all()
-        )
+        results = query_builder.group_by(group_expr).order_by(total.desc()).limit(limit).all()
 
         output = [
             {
