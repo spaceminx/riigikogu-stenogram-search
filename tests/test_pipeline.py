@@ -3114,3 +3114,12 @@ def test_repair_recomputes_a_saved_faction_from_the_periods(tmp_path):
     assert res["needed_repair"] == 1
     saved = json.loads((data_dir / "2024.jsonl").read_text(encoding="utf-8"))
     assert saved["speaker_faction"] is None
+
+
+def test_a_birth_date_is_kept_as_its_year_only():
+    """RV-45 of the 2026-12-05 audit."""
+    from src.fetch_models import year_only
+
+    assert year_only("1977-06-18") == "1977"
+    assert year_only("1977") == "1977"
+    assert year_only(None) is None and year_only("") is None and year_only("x") is None

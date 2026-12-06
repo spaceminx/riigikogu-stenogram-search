@@ -8,6 +8,7 @@ from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError
 
 from config import OUTPUT_DIR_PROCESSED
+from src.fetch_models import year_only
 from src.load.database import SessionLocal, engine
 from src.load.models import (
     AgendaItem,
@@ -331,7 +332,7 @@ def load_persons_to_database() -> None:
                         "last_name": p.get("last_name", ""),
                         "full_name": p.get("full_name", ""),
                         "gender": p.get("gender"),
-                        "date_of_birth": p.get("date_of_birth"),
+                        "date_of_birth": year_only(p.get("date_of_birth")),
                         "photo_url": p.get("photo_url"),
                         "electoral_district": p.get("electoral_district"),
                         "seniority_days": p.get("seniority_days"),
@@ -346,7 +347,7 @@ def load_persons_to_database() -> None:
                         last_name=p.get("last_name", ""),
                         full_name=p.get("full_name", ""),
                         gender=p.get("gender"),
-                        date_of_birth=p.get("date_of_birth"),
+                        date_of_birth=year_only(p.get("date_of_birth")),
                         photo_url=p.get("photo_url"),
                         electoral_district=p.get("electoral_district"),
                         seniority_days=p.get("seniority_days"),

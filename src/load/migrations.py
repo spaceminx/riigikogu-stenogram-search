@@ -375,6 +375,33 @@ def _verify_0010_faction_joining_windows(conn: Connection) -> None:
         raise RuntimeError("Migration verification failed: missing table 'faction_joining_windows'")
 
 
+def _persons_has_birth_date(conn: Connection) -> bool:
+    return "date_of_birth" in {row[1] for row in conn.execute(text("PRAGMA table_info(persons)"))}
+
+
+def _up_0011_birth_year_only(conn: Connection) -> None:
+    # Only the year is read (birth_year); the full date only travelled into backups and B2
+    # (RV-45 of the 2026-12-05 audit)
+    if not _persons_has_birth_date(conn):
+        return
+    conn.execute(
+        text(
+            "UPDATE persons SET date_of_birth = substr(date_of_birth, 1, 4) "
+            "WHERE length(date_of_birth) > 4"
+        )
+    )
+
+
+def _verify_0011_birth_year_only(conn: Connection) -> None:
+    if not _persons_has_birth_date(conn):
+        return
+    left = conn.execute(
+        text("SELECT COUNT(*) FROM persons WHERE length(date_of_birth) > 4")
+    ).scalar()
+    if left:
+        raise RuntimeError(f"Migration verification failed: {left} persons have a full birth date")
+
+
 MigrationTuple = tuple[str, str, Callable[[Connection], None], Callable[[Connection], None]]
 
 MIGRATIONS: list[MigrationTuple] = [
@@ -393,6 +420,7 @@ MIGRATIONS: list[MigrationTuple] = [
         _up_0010_faction_joining_windows,
         _verify_0010_faction_joining_windows,
     ),
+    ("0011", "birth_year_only", _up_0011_birth_year_only, _verify_0011_birth_year_only),
 ]
 
 

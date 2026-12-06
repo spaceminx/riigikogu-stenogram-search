@@ -39,3 +39,10 @@ __all__ = [
     "VotingsSitting",
     "validate_response",
 ]
+
+
+def year_only(date_text: str | None) -> str | None:
+    """A member's birth date cut to its year, all the site and the open data use: the full date
+    is not kept in persons.json, the database or their backups (RV-45 of the 2026-12-05 audit)."""
+    year = (date_text or "")[:4]
+    return year if len(year) == 4 and year.isdigit() else None

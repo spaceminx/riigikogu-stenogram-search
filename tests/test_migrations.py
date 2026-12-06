@@ -12,7 +12,7 @@ from src.load.models import Base
 
 
 def test_fresh_db_all_tables_exist_and_migration_recorded(tmp_path):
-    """Fresh DB: all declared tables exist, schema_migrations contains 0001 to 0010."""
+    """Fresh DB: all declared tables exist, schema_migrations contains 0001 to 0011."""
     db_path = str(tmp_path / "fresh.sqlite")
     eng = create_engine(f"sqlite:///{db_path}")
 
@@ -28,6 +28,7 @@ def test_fresh_db_all_tables_exist_and_migration_recorded(tmp_path):
         "0008_drafts",
         "0009_clear_person_email",
         "0010_faction_joining_windows",
+        "0011_birth_year_only",
     ]
 
     with eng.connect() as conn:
@@ -42,7 +43,7 @@ def test_fresh_db_all_tables_exist_and_migration_recorded(tmp_path):
         rows = conn.execute(
             text("SELECT version, name FROM schema_migrations ORDER BY version")
         ).fetchall()
-        assert len(rows) == 10
+        assert len(rows) == 11
         assert rows[0] == ("0001", "baseline")
         assert rows[1] == ("0002", "agenda_items")
         assert rows[2] == ("0003", "agenda_match_method")
@@ -53,6 +54,7 @@ def test_fresh_db_all_tables_exist_and_migration_recorded(tmp_path):
         assert rows[7] == ("0008", "drafts")
         assert rows[8] == ("0009", "clear_person_email")
         assert rows[9] == ("0010", "faction_joining_windows")
+        assert rows[10] == ("0011", "birth_year_only")
 
         ag_cols = {r[1] for r in conn.execute(text("PRAGMA table_info(agenda_items)"))}
         assert "match_method" in ag_cols
@@ -163,6 +165,7 @@ def test_old_shape_db_migrates_columns_and_preserves_data(tmp_path):
         "0008_drafts",
         "0009_clear_person_email",
         "0010_faction_joining_windows",
+        "0011_birth_year_only",
     ]
 
     with eng.connect() as conn:
@@ -217,7 +220,7 @@ def test_old_shape_db_migrates_columns_and_preserves_data(tmp_path):
         mig_rows = conn.execute(
             text("SELECT version FROM schema_migrations ORDER BY version")
         ).fetchall()
-        assert len(mig_rows) == 10
+        assert len(mig_rows) == 11
         assert [r[0] for r in mig_rows] == [
             "0001",
             "0002",
@@ -229,6 +232,7 @@ def test_old_shape_db_migrates_columns_and_preserves_data(tmp_path):
             "0008",
             "0009",
             "0010",
+            "0011",
         ]
 
 
@@ -249,6 +253,7 @@ def test_second_apply_migrations_returns_empty_and_no_change(tmp_path):
         "0008_drafts",
         "0009_clear_person_email",
         "0010_faction_joining_windows",
+        "0011_birth_year_only",
     ]
 
     second_run = apply_migrations(eng)
@@ -258,7 +263,7 @@ def test_second_apply_migrations_returns_empty_and_no_change(tmp_path):
         rows = conn.execute(
             text("SELECT version, name FROM schema_migrations ORDER BY version")
         ).fetchall()
-        assert len(rows) == 10
+        assert len(rows) == 11
         assert rows[0][0] == "0001"
         assert rows[1][0] == "0002"
         assert rows[2][0] == "0003"
@@ -269,6 +274,7 @@ def test_second_apply_migrations_returns_empty_and_no_change(tmp_path):
         assert rows[7][0] == "0008"
         assert rows[8][0] == "0009"
         assert rows[9][0] == "0010"
+        assert rows[10][0] == "0011"
 
 
 def test_concurrent_apply_migrations_threads(tmp_path):
@@ -297,108 +303,12 @@ def test_concurrent_apply_migrations_threads(tmp_path):
         "0008_drafts",
         "0009_clear_person_email",
         "0010_faction_joining_windows",
+        "0011_birth_year_only",
     ]
     assert set(res1).isdisjoint(set(res2))
     assert sorted(res1 + res2) == sorted(expected)
 
     with eng1.connect() as conn:
-        rows = conn.execute(
-            text("SELECT version, name FROM schema_migrations ORDER BY version")
-        ).fetchall()
-        assert len(rows) == 10
-        assert rows[0] == ("0001", "baseline")
-        assert rows[1] == ("0002", "agenda_items")
-        assert rows[2] == ("0003", "agenda_match_method")
-        assert rows[3] == ("0004", "lemma_links")
-        assert rows[4] == ("0005", "lemma_df")
-        assert rows[5] == ("0006", "lemma_pos")
-        assert rows[6] == ("0007", "attendance_checks")
-        assert rows[7] == ("0008", "drafts")
-        assert rows[8] == ("0009", "clear_person_email")
-        assert rows[9] == ("0010", "faction_joining_windows")
-
-
-def test_failed_migration_verify_rolls_back_and_does_not_record(tmp_path, monkeypatch):
-    """A test-only migration 0011 whose verify() fails raises, is not recorded, and schema changes roll back."""
-    db_path = str(tmp_path / "failing_mig.sqlite")
-    eng = create_engine(f"sqlite:///{db_path}")
-
-    # Baseline to 0010 succeed first
-    apply_migrations(eng)
-
-    def _up_0011_fail(conn):
-        conn.execute(text("CREATE TABLE test_table_failed (id INTEGER PRIMARY KEY);"))
-
-    def _verify_0011_fail(conn):
-        raise RuntimeError(
-            "Migration verification failed: missing column 'test_table_failed.required_col'"
-        )
-
-    test_migrations = list(migrations.MIGRATIONS) + [
-        ("0011", "failing_migration", _up_0011_fail, _verify_0011_fail)
-    ]
-    monkeypatch.setattr(migrations, "MIGRATIONS", test_migrations)
-
-    with pytest.raises(RuntimeError, match="missing column 'test_table_failed.required_col'"):
-        apply_migrations(eng)
-
-    with eng.connect() as conn:
-        tables = {
-            r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
-        }
-        # Table must be rolled back
-        assert "test_table_failed" not in tables
-
-        # schema_migrations must only have 0001 to 0010
-        rows = conn.execute(
-            text("SELECT version FROM schema_migrations ORDER BY version")
-        ).fetchall()
-        assert [r[0] for r in rows] == [
-            "0001",
-            "0002",
-            "0003",
-            "0004",
-            "0005",
-            "0006",
-            "0007",
-            "0008",
-            "0009",
-            "0010",
-        ]
-
-
-def test_succeeding_test_migration_0011(tmp_path, monkeypatch):
-    """A test-only migration 0011 that succeeds is applied once and recorded."""
-    db_path = str(tmp_path / "success_mig.sqlite")
-    eng = create_engine(f"sqlite:///{db_path}")
-
-    # Baseline to 0010 succeed
-    apply_migrations(eng)
-
-    def _up_0011_ok(conn):
-        conn.execute(text("CREATE TABLE test_table_ok (id INTEGER PRIMARY KEY, title TEXT);"))
-
-    def _verify_0011_ok(conn):
-        tables = {
-            r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
-        }
-        if "test_table_ok" not in tables:
-            raise RuntimeError("Missing table 'test_table_ok'")
-
-    test_migrations = list(migrations.MIGRATIONS) + [
-        ("0011", "ok_migration", _up_0011_ok, _verify_0011_ok)
-    ]
-    monkeypatch.setattr(migrations, "MIGRATIONS", test_migrations)
-
-    applied = apply_migrations(eng)
-    assert applied == ["0011_ok_migration"]
-
-    with eng.connect() as conn:
-        tables = {
-            r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
-        }
-        assert "test_table_ok" in tables
-
         rows = conn.execute(
             text("SELECT version, name FROM schema_migrations ORDER BY version")
         ).fetchall()
@@ -413,7 +323,107 @@ def test_succeeding_test_migration_0011(tmp_path, monkeypatch):
         assert rows[7] == ("0008", "drafts")
         assert rows[8] == ("0009", "clear_person_email")
         assert rows[9] == ("0010", "faction_joining_windows")
-        assert rows[10] == ("0011", "ok_migration")
+        assert rows[10] == ("0011", "birth_year_only")
+
+
+def test_failed_migration_verify_rolls_back_and_does_not_record(tmp_path, monkeypatch):
+    """A test-only migration 0012 whose verify() fails raises, is not recorded, and schema changes roll back."""
+    db_path = str(tmp_path / "failing_mig.sqlite")
+    eng = create_engine(f"sqlite:///{db_path}")
+
+    # Baseline to 0011 succeed first
+    apply_migrations(eng)
+
+    def _up_0012_fail(conn):
+        conn.execute(text("CREATE TABLE test_table_failed (id INTEGER PRIMARY KEY);"))
+
+    def _verify_0012_fail(conn):
+        raise RuntimeError(
+            "Migration verification failed: missing column 'test_table_failed.required_col'"
+        )
+
+    test_migrations = list(migrations.MIGRATIONS) + [
+        ("0012", "failing_migration", _up_0012_fail, _verify_0012_fail)
+    ]
+    monkeypatch.setattr(migrations, "MIGRATIONS", test_migrations)
+
+    with pytest.raises(RuntimeError, match="missing column 'test_table_failed.required_col'"):
+        apply_migrations(eng)
+
+    with eng.connect() as conn:
+        tables = {
+            r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
+        }
+        # Table must be rolled back
+        assert "test_table_failed" not in tables
+
+        # schema_migrations must only have 0001 to 0011
+        rows = conn.execute(
+            text("SELECT version FROM schema_migrations ORDER BY version")
+        ).fetchall()
+        assert [r[0] for r in rows] == [
+            "0001",
+            "0002",
+            "0003",
+            "0004",
+            "0005",
+            "0006",
+            "0007",
+            "0008",
+            "0009",
+            "0010",
+            "0011",
+        ]
+
+
+def test_succeeding_test_migration_0012(tmp_path, monkeypatch):
+    """A test-only migration 0012 that succeeds is applied once and recorded."""
+    db_path = str(tmp_path / "success_mig.sqlite")
+    eng = create_engine(f"sqlite:///{db_path}")
+
+    # Baseline to 0011 succeed
+    apply_migrations(eng)
+
+    def _up_0012_ok(conn):
+        conn.execute(text("CREATE TABLE test_table_ok (id INTEGER PRIMARY KEY, title TEXT);"))
+
+    def _verify_0012_ok(conn):
+        tables = {
+            r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
+        }
+        if "test_table_ok" not in tables:
+            raise RuntimeError("Missing table 'test_table_ok'")
+
+    test_migrations = list(migrations.MIGRATIONS) + [
+        ("0012", "ok_migration", _up_0012_ok, _verify_0012_ok)
+    ]
+    monkeypatch.setattr(migrations, "MIGRATIONS", test_migrations)
+
+    applied = apply_migrations(eng)
+    assert applied == ["0012_ok_migration"]
+
+    with eng.connect() as conn:
+        tables = {
+            r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))
+        }
+        assert "test_table_ok" in tables
+
+        rows = conn.execute(
+            text("SELECT version, name FROM schema_migrations ORDER BY version")
+        ).fetchall()
+        assert len(rows) == 12
+        assert rows[0] == ("0001", "baseline")
+        assert rows[1] == ("0002", "agenda_items")
+        assert rows[2] == ("0003", "agenda_match_method")
+        assert rows[3] == ("0004", "lemma_links")
+        assert rows[4] == ("0005", "lemma_df")
+        assert rows[5] == ("0006", "lemma_pos")
+        assert rows[6] == ("0007", "attendance_checks")
+        assert rows[7] == ("0008", "drafts")
+        assert rows[8] == ("0009", "clear_person_email")
+        assert rows[9] == ("0010", "faction_joining_windows")
+        assert rows[10] == ("0011", "birth_year_only")
+        assert rows[11] == ("0012", "ok_migration")
 
     # Second call applies nothing
     second = apply_migrations(eng)
@@ -483,6 +493,7 @@ def test_migration_0002_and_0003_and_0004_and_0005_applies_on_db_with_0001_alrea
         "0008_drafts",
         "0009_clear_person_email",
         "0010_faction_joining_windows",
+        "0011_birth_year_only",
     ]
 
     with eng.connect() as conn:
@@ -501,7 +512,7 @@ def test_migration_0002_and_0003_and_0004_and_0005_applies_on_db_with_0001_alrea
         rows = conn.execute(
             text("SELECT version, name FROM schema_migrations ORDER BY version")
         ).fetchall()
-        assert len(rows) == 10
+        assert len(rows) == 11
         assert rows[0] == ("0001", "baseline")
         assert rows[1] == ("0002", "agenda_items")
         assert rows[2] == ("0003", "agenda_match_method")
@@ -512,6 +523,7 @@ def test_migration_0002_and_0003_and_0004_and_0005_applies_on_db_with_0001_alrea
         assert rows[7] == ("0008", "drafts")
         assert rows[8] == ("0009", "clear_person_email")
         assert rows[9] == ("0010", "faction_joining_windows")
+        assert rows[10] == ("0011", "birth_year_only")
 
 
 def test_migration_0003_to_0005_applies_on_db_with_0001_and_0002_already_applied(tmp_path):
@@ -570,6 +582,7 @@ def test_migration_0003_to_0005_applies_on_db_with_0001_and_0002_already_applied
         "0008_drafts",
         "0009_clear_person_email",
         "0010_faction_joining_windows",
+        "0011_birth_year_only",
     ]
 
     with eng.connect() as conn:
@@ -587,7 +600,7 @@ def test_migration_0003_to_0005_applies_on_db_with_0001_and_0002_already_applied
         rows = conn.execute(
             text("SELECT version, name FROM schema_migrations ORDER BY version")
         ).fetchall()
-        assert len(rows) == 10
+        assert len(rows) == 11
         assert rows[0] == ("0001", "baseline")
         assert rows[1] == ("0002", "agenda_items")
         assert rows[2] == ("0003", "agenda_match_method")
@@ -598,6 +611,7 @@ def test_migration_0003_to_0005_applies_on_db_with_0001_and_0002_already_applied
         assert rows[7] == ("0008", "drafts")
         assert rows[8] == ("0009", "clear_person_email")
         assert rows[9] == ("0010", "faction_joining_windows")
+        assert rows[10] == ("0011", "birth_year_only")
 
 
 def test_migration_0004_and_0005_applies_on_db_with_0001_to_0003_already_applied(tmp_path):
@@ -631,6 +645,7 @@ def test_migration_0004_and_0005_applies_on_db_with_0001_to_0003_already_applied
         "0008_drafts",
         "0009_clear_person_email",
         "0010_faction_joining_windows",
+        "0011_birth_year_only",
     ]
 
     with eng.connect() as conn:
@@ -650,7 +665,7 @@ def test_migration_0004_and_0005_applies_on_db_with_0001_to_0003_already_applied
         rows = conn.execute(
             text("SELECT version, name FROM schema_migrations ORDER BY version")
         ).fetchall()
-        assert len(rows) == 10
+        assert len(rows) == 11
         assert rows[0] == ("0001", "baseline")
         assert rows[1] == ("0002", "agenda_items")
         assert rows[2] == ("0003", "agenda_match_method")
@@ -661,6 +676,7 @@ def test_migration_0004_and_0005_applies_on_db_with_0001_to_0003_already_applied
         assert rows[7] == ("0008", "drafts")
         assert rows[8] == ("0009", "clear_person_email")
         assert rows[9] == ("0010", "faction_joining_windows")
+        assert rows[10] == ("0011", "birth_year_only")
 
 
 def test_migration_0005_applies_on_db_with_0001_to_0004_already_applied(tmp_path):
@@ -694,6 +710,7 @@ def test_migration_0005_applies_on_db_with_0001_to_0004_already_applied(tmp_path
         "0008_drafts",
         "0009_clear_person_email",
         "0010_faction_joining_windows",
+        "0011_birth_year_only",
     ]
 
     with eng.connect() as conn:
@@ -708,7 +725,7 @@ def test_migration_0005_applies_on_db_with_0001_to_0004_already_applied(tmp_path
         rows = conn.execute(
             text("SELECT version, name FROM schema_migrations ORDER BY version")
         ).fetchall()
-        assert len(rows) == 10
+        assert len(rows) == 11
         assert rows[0] == ("0001", "baseline")
         assert rows[1] == ("0002", "agenda_items")
         assert rows[2] == ("0003", "agenda_match_method")
@@ -719,6 +736,7 @@ def test_migration_0005_applies_on_db_with_0001_to_0004_already_applied(tmp_path
         assert rows[7] == ("0008", "drafts")
         assert rows[8] == ("0009", "clear_person_email")
         assert rows[9] == ("0010", "faction_joining_windows")
+        assert rows[10] == ("0011", "birth_year_only")
 
 
 def test_migration_0006_applies_on_db_with_0001_to_0005_already_applied(tmp_path):
@@ -752,6 +770,7 @@ def test_migration_0006_applies_on_db_with_0001_to_0005_already_applied(tmp_path
         "0008_drafts",
         "0009_clear_person_email",
         "0010_faction_joining_windows",
+        "0011_birth_year_only",
     ]
 
     with eng.connect() as conn:
@@ -765,7 +784,7 @@ def test_migration_0006_applies_on_db_with_0001_to_0005_already_applied(tmp_path
         rows = conn.execute(
             text("SELECT version, name FROM schema_migrations ORDER BY version")
         ).fetchall()
-        assert len(rows) == 10
+        assert len(rows) == 11
         assert rows[0] == ("0001", "baseline")
         assert rows[1] == ("0002", "agenda_items")
         assert rows[2] == ("0003", "agenda_match_method")
@@ -776,6 +795,7 @@ def test_migration_0006_applies_on_db_with_0001_to_0005_already_applied(tmp_path
         assert rows[7] == ("0008", "drafts")
         assert rows[8] == ("0009", "clear_person_email")
         assert rows[9] == ("0010", "faction_joining_windows")
+        assert rows[10] == ("0011", "birth_year_only")
 
 
 def test_migration_0007_applies_on_db_with_0001_to_0006_already_applied(tmp_path):
@@ -809,6 +829,7 @@ def test_migration_0007_applies_on_db_with_0001_to_0006_already_applied(tmp_path
         "0008_drafts",
         "0009_clear_person_email",
         "0010_faction_joining_windows",
+        "0011_birth_year_only",
     ]
 
     with eng.connect() as conn:
@@ -823,7 +844,7 @@ def test_migration_0007_applies_on_db_with_0001_to_0006_already_applied(tmp_path
         rows = conn.execute(
             text("SELECT version, name FROM schema_migrations ORDER BY version")
         ).fetchall()
-        assert len(rows) == 10
+        assert len(rows) == 11
         assert rows[0] == ("0001", "baseline")
         assert rows[1] == ("0002", "agenda_items")
         assert rows[2] == ("0003", "agenda_match_method")
@@ -834,6 +855,7 @@ def test_migration_0007_applies_on_db_with_0001_to_0006_already_applied(tmp_path
         assert rows[7] == ("0008", "drafts")
         assert rows[8] == ("0009", "clear_person_email")
         assert rows[9] == ("0010", "faction_joining_windows")
+        assert rows[10] == ("0011", "birth_year_only")
 
 
 def test_migration_0008_applies_on_db_with_0001_to_0007_already_applied(tmp_path):
@@ -863,7 +885,12 @@ def test_migration_0008_applies_on_db_with_0001_to_0007_already_applied(tmp_path
         conn.commit()
 
     applied = apply_migrations(eng)
-    assert applied == ["0008_drafts", "0009_clear_person_email", "0010_faction_joining_windows"]
+    assert applied == [
+        "0008_drafts",
+        "0009_clear_person_email",
+        "0010_faction_joining_windows",
+        "0011_birth_year_only",
+    ]
 
     with eng.connect() as conn:
         draft_cols = [r[1] for r in conn.execute(text("PRAGMA table_info(drafts)"))]
@@ -892,3 +919,27 @@ def test_migration_0009_clears_person_email(tmp_path):
             text("SELECT full_name, date_of_birth, email FROM persons WHERE uuid = 'p-1'")
         ).fetchone()
     assert row == ("Mari Maasikas", "1980-05-01", None)
+
+
+def test_migration_0011_keeps_only_the_birth_year(tmp_path):
+    """RV-45 of the 2026-12-05 audit: only the year is used, the full date went into backups."""
+    db_path = str(tmp_path / "birth.sqlite")
+    eng = create_engine(f"sqlite:///{db_path}")
+    apply_migrations(eng)
+    with eng.connect() as conn:
+        conn.execute(text("DELETE FROM schema_migrations WHERE version = '0011'"))
+        conn.execute(
+            text(
+                "INSERT INTO persons (uuid, first_name, last_name, full_name, date_of_birth) VALUES"
+                " ('p-1', 'Mari', 'Maasikas', 'Mari Maasikas', '1980-05-01'),"
+                " ('p-2', 'Jaan', 'Tamm', 'Jaan Tamm', '1975'),"
+                " ('p-3', 'Ann', 'Kask', 'Ann Kask', NULL)"
+            )
+        )
+        conn.commit()
+
+    assert apply_migrations(eng) == ["0011_birth_year_only"]
+
+    with eng.connect() as conn:
+        rows = conn.execute(text("SELECT uuid, date_of_birth FROM persons ORDER BY uuid")).all()
+    assert [tuple(r) for r in rows] == [("p-1", "1980"), ("p-2", "1975"), ("p-3", None)]
