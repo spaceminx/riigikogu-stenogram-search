@@ -778,3 +778,44 @@ def test_renamed_faction_is_counted_and_filtered_under_its_later_name():
         session.commit()
         session.close()
         clear_vote_participation_cache()
+
+
+def test_namesakes_in_one_check_both_keep_their_row(tmp_path):
+    """RV-51 of the 2026-12-05 audit: rows were unique by name, so one of two members of the
+    same name in one check was dropped, and the check counted as part-loaded on every load."""
+    import json
+    from unittest.mock import patch
+
+    from src.load.loader import load_attendance_to_database
+
+    create_tables()
+
+    def row(member_uuid, name):
+        return {
+            "session_date": "2020-03-04T10:00:00",
+            "voting_uuid": "check-namesakes",
+            "member_uuid": member_uuid,
+            "member_name": name,
+            "faction": "F",
+            "status": "KOHAL",
+        }
+
+    rows = [row("t1", "Tarmo Tamm"), row("t2", "Tarmo Tamm"), row(None, "Nimeta Liige")]
+    afile = tmp_path / "attendance.jsonl"
+    session = SessionLocal()
+    try:
+        with patch("src.load.loader.OUTPUT_DIR_PROCESSED", str(tmp_path)):
+            afile.write_text(json.dumps(rows[0]) + "\n", encoding="utf-8")
+            load_attendance_to_database()  # the check loaded in part
+            afile.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+            load_attendance_to_database()  # completed
+            load_attendance_to_database()  # nothing more
+        got = sorted(
+            (a.member_uuid or "", a.member_name)
+            for a in session.query(Attendance).filter_by(voting_uuid="check-namesakes")
+        )
+        assert got == [("", "Nimeta Liige"), ("t1", "Tarmo Tamm"), ("t2", "Tarmo Tamm")]
+    finally:
+        session.query(Attendance).filter_by(voting_uuid="check-namesakes").delete()
+        session.commit()
+        session.close()

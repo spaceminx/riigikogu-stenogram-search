@@ -1,4 +1,4 @@
-from sqlalchemy import Column, ForeignKey, Index, Integer, Text, UniqueConstraint
+from sqlalchemy import Column, ForeignKey, Index, Integer, Text, UniqueConstraint, func
 from sqlalchemy.orm import declarative_base
 
 Base = declarative_base()
@@ -90,7 +90,16 @@ class Attendance(Base):
     faction = Column(Text, nullable=True)
     status = Column(Text, nullable=False)
 
-    __table_args__ = (UniqueConstraint("voting_uuid", "member_name", name="uq_attendance"),)
+    # One row per member in a check: by member UUID, by name only when it is missing, so two
+    # members of the same name in one check both keep their row (RV-51; migration 0012)
+    __table_args__ = (
+        Index(
+            "uq_attendance",
+            voting_uuid,
+            func.coalesce(member_uuid, member_name),
+            unique=True,
+        ),
+    )
 
 
 class FactionJoiningWindow(Base):

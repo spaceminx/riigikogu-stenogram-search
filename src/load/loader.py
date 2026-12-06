@@ -194,10 +194,14 @@ def load_attendance_to_database(batch_size: int = 2000) -> None:
     )
     complete_uuids = {u for u, n in db_counts.items() if n >= file_counts.get(u, 0)}
     partial_uuids = [u for u in db_counts if u not in complete_uuids]
+    # A row's key is the member UUID, the name only when the UUID is missing (RV-51)
     existing_rows: set[tuple[str, str]] = set()
     for i in range(0, len(partial_uuids), 500):
         existing_rows.update(
-            session.query(Attendance.voting_uuid, Attendance.member_name)
+            (v, m_uuid or name)
+            for v, m_uuid, name in session.query(
+                Attendance.voting_uuid, Attendance.member_uuid, Attendance.member_name
+            )
             .filter(Attendance.voting_uuid.in_(partial_uuids[i : i + 500]))
             .all()
         )
@@ -221,14 +225,16 @@ def load_attendance_to_database(batch_size: int = 2000) -> None:
                 continue
 
             v_uuid = data.get("voting_uuid")
-            if v_uuid in complete_uuids or (v_uuid, data.get("member_name")) in existing_rows:
+            member_uuid = data.get("member_uuid") or None
+            key = (v_uuid, member_uuid or data.get("member_name"))
+            if v_uuid in complete_uuids or key in existing_rows:
                 continue
 
             try:
                 record = Attendance(
                     session_date=data["session_date"],
                     voting_uuid=v_uuid,
-                    member_uuid=data.get("member_uuid"),
+                    member_uuid=member_uuid,
                     member_name=data["member_name"],
                     faction=data.get("faction", ""),
                     status=data.get("status", ""),
