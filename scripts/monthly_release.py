@@ -5,6 +5,8 @@ Executes in-process:
 1. Checks if release tag data-YYYY-MM-DD already exists on GitHub (skips unless --force).
 2. Acquires sync_lock, creates SQLite backup database/release_copy.sqlite, releases lock immediately.
 3. Builds open data release into data/release/<YYYY-MM-DD> using build_open_data_release.
+   Checks it against the latest published release before anything goes out (check_release):
+   no dataset empty, missing or shrunk, the speeches not ending too long ago.
 4. Publishes release to GitHub using publish_release.
 5. Performs retention: keeps newest 12 releases + earliest release of each calendar year.
    Deletes obsolete releases and tag refs (safety guard: aborts if >3 deletions).
@@ -14,13 +16,15 @@ Executes in-process:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
 import sqlite3
 import sys
 import time
-from datetime import UTC, datetime
+import urllib.request
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 # Ensure project root is on sys.path
@@ -41,6 +45,68 @@ from src.load.lock import sync_lock
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 DATA_TAG_REGEX = re.compile(r"^data-\d{4}-\d{2}-\d{2}$")
+
+# A dataset may lose this share of its rows to clean-ups; more stops the release
+MAX_SHRINK = 0.02
+# The newest speech may be this old: the summer recess runs from mid-June to September
+MAX_SPEECH_AGE = timedelta(days=120)
+
+
+def check_release(manifest: dict, previous: dict | None, release_date: str) -> list[str]:
+    """What is wrong with a built release, compared with the latest published one; empty when
+    it may go out (RV-39 of the 2026-12-05 audit: an empty or damaged database was published
+    as the latest release)."""
+    problems = []
+    files = manifest.get("files") or {}
+    for name, info in sorted(files.items()):
+        if "count" in info and not info["count"]:
+            problems.append(f"{name} is empty")
+    old_files = (previous or {}).get("files") or {}
+    for name, info in sorted(old_files.items()):
+        if "count" not in info:
+            continue
+        if name not in files:
+            problems.append(f"{name} is missing (had {info['count']} rows)")
+            continue
+        new = files[name].get("count") or 0
+        if new < info["count"] * (1 - MAX_SHRINK):
+            problems.append(f"{name} shrank from {info['count']} to {new} rows")
+    ranges = manifest.get("date_range") or {}
+    old_ranges = (previous or {}).get("date_range") or {}
+    for dataset in ("speeches", "votings"):
+        end = (ranges.get(dataset) or {}).get("end")
+        old_end = (old_ranges.get(dataset) or {}).get("end")
+        if not end:
+            problems.append(f"{dataset} have no dates")
+        elif old_end and end < old_end:
+            problems.append(f"{dataset} end {end}, before the last release's {old_end}")
+    end = (ranges.get("speeches") or {}).get("end")
+    if end and date.fromisoformat(end[:10]) < date.fromisoformat(release_date) - MAX_SPEECH_AGE:
+        problems.append(f"the newest speech is from {end}")
+    return problems
+
+
+def latest_manifest(token: str | None, tag: str) -> dict | None:
+    """manifest.json of the newest published data release other than `tag`; None when there is
+    none yet."""
+    releases = [
+        r
+        for r in list_repo_releases(token)  # type: ignore[arg-type]
+        if DATA_TAG_REGEX.match(r.get("tag_name") or "")
+        and not r.get("draft")
+        and r["tag_name"] != tag
+    ]
+    if not releases:
+        return None
+    newest = max(releases, key=lambda r: r["tag_name"])
+    asset = next((a for a in newest.get("assets") or [] if a.get("name") == "manifest.json"), None)
+    if asset is None:
+        raise RuntimeError(f"release {newest['tag_name']} has no manifest.json")
+    req = urllib.request.Request(
+        asset["browser_download_url"], headers={"User-Agent": "riigivaade-open-data-publisher"}
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return json.loads(resp.read().decode("utf-8"))
 
 
 def select_releases_to_delete(tags: list[str], keep_latest: int = 12) -> list[str]:
@@ -146,8 +212,10 @@ def run_monthly_release(
     keep_latest: int = 12,
     release_date: str | None = None,
     source_db: Path | None = None,
+    skip_check: bool = False,
 ) -> int:
-    """Run monthly open data release and retention workflow.
+    """Run monthly open data release and retention workflow. `skip_check` publishes a release
+    that check_release stops, once the change it reports is known to be real.
 
     Returns exit code (0 for success/skip, non-zero for error).
     """
@@ -189,11 +257,25 @@ def run_monthly_release(
 
         # 3. Build open data release
         print(f"Building open data release into {release_dir}...")
-        build_open_data_release(
+        manifest = build_open_data_release(
             db_path=backup_db,
             out_dir=release_dir,
             release_date=today_str,
         )
+
+        # 3b. Sanity check against the latest published release; a failure publishes nothing and
+        # deletes no old release
+        previous = latest_manifest(token, tag)
+        problems = check_release(manifest, previous, today_str)
+        for problem in problems:
+            print(f"Release check: {problem}", file=sys.stderr)
+        if problems and not skip_check:
+            print(
+                "Error: The release check failed; nothing was published. If the change is real, "
+                "run again with --skip-check.",
+                file=sys.stderr,
+            )
+            return 1
 
         # 4. Publish release
         print(f"Publishing release {tag}...")
@@ -301,6 +383,11 @@ def main() -> None:
         default=None,
         help="Override release date in YYYY-MM-DD format (default: today).",
     )
+    parser.add_argument(
+        "--skip-check",
+        action="store_true",
+        help="Publish even when the release check against the last release fails.",
+    )
     args = parser.parse_args()
 
     exit_code = run_monthly_release(
@@ -309,6 +396,7 @@ def main() -> None:
         keep_latest=args.keep_latest,
         release_date=args.date,
         source_db=args.db,
+        skip_check=args.skip_check,
     )
     sys.exit(exit_code)
 
