@@ -2052,6 +2052,62 @@ def test_fetch_stenograms_rich_none_unedited_fallback(tmp_path, monkeypatch):
     assert lines[0]["speaker"] == "Jaan Tamm"
 
 
+def test_rich_api_failure_keeps_the_saved_unedited_sitting(tmp_path, monkeypatch):
+    """A sitting saved from the rich API is not overwritten by the verbatim fallback, which has
+    no video links, times or speech ids (RV-09)."""
+    import scripts.fetch_stenograms_api as fsa
+
+    monkeypatch.setattr(fsa, "OUTPUT_DIR_PROCESSED", str(tmp_path))
+    monkeypatch.setattr(fsa, "fetch_rich_meeting_data", lambda code: None)
+    (tmp_path / "factions_map.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "persons.json").write_text("[]", encoding="utf-8")
+    meeting_code = "202601011000"
+    saved = [
+        {
+            "date": "2026-01-01",
+            "time": "1000",
+            "source_file": "2026-01-01_1000.api",
+            "source_url": f"https://stenogrammid.riigikogu.ee/et/{meeting_code}",
+            "speaker": "Jaan Tamm",
+            "text": "Austatud esimees!",
+            "video_url": "https://www.youtube.com/watch?v=abc&t=10",
+            "external_id": 123,
+            "start_time": "2026-01-01T10:00:10",
+            "status": "UNEDITED",
+        }
+    ]
+    year_file = tmp_path / "2026.jsonl"
+    year_file.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in saved), encoding="utf-8"
+    )
+    before = year_file.read_text(encoding="utf-8")
+    verbatim_item = {
+        "link": f"https://stenogrammid.riigikogu.ee/et/{meeting_code}",
+        "date": "2026-01-01T10:00:00",
+        "title": "Täiskogu istung",
+        "edited": False,
+        "agendaItems": [
+            {
+                "title": "Päevakord 1",
+                "events": [{"speaker": "Jaan Tamm", "text": "Austatud!", "type": "SPEECH"}],
+            }
+        ],
+    }
+
+    class MockResponse:
+        status_code = 200
+
+        def json(self):
+            return [verbatim_item]
+
+    monkeypatch.setattr("requests.get", lambda url, *a, **kw: MockResponse())
+    monkeypatch.setattr("time.sleep", lambda s: None)
+
+    ok = fsa.fetch_and_process_stenograms(start_date="2026-01-01", end_date="2026-01-01")
+    assert ok is False
+    assert year_file.read_text(encoding="utf-8") == before
+
+
 def test_ensure_schema_idempotency(tmp_path):
     from sqlalchemy import create_engine
 

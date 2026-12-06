@@ -494,6 +494,16 @@ def _session_content(speeches: list[dict]) -> list[dict]:
     return [{k: v for k, v in s.items() if k not in _DERIVED_SPEECH_FIELDS} for s in speeches]
 
 
+def _session_in_file(year_str: str, source_file_key: str) -> bool:
+    """Whether the sitting already has speeches in the year file."""
+    out_file = os.path.join(OUTPUT_DIR_PROCESSED, f"{year_str}.jsonl")
+    if not os.path.exists(out_file):
+        return False
+    needle = f'"source_file": "{source_file_key}"'
+    with open(out_file, encoding="utf-8") as f:
+        return any(needle in line for line in f)
+
+
 def save_session_to_jsonl(year_str: str, source_file_key: str, speeches: list[dict]) -> None:
     """Save or update session speeches in yearly JSONL dataset using atomic file writes."""
     out_file = os.path.join(OUTPUT_DIR_PROCESSED, f"{year_str}.jsonl")
@@ -852,6 +862,15 @@ def process_single_verbatim(
         print(f"Processing verbatim: {verbatim.get('title')} ({verbatim.get('date')})")
 
         rich_meeting = fetch_rich_meeting_data(meeting_code)
+        if rich_meeting is None and _session_in_file(year_str, source_file_key):
+            # The saved version came from the rich API (video links, times, speech ids); the
+            # verbatim fallback has none of them, so it would only make it poorer. The sitting
+            # stays unedited in the file, so the retry below and the next run fetch it again.
+            print(
+                f"Warning: Could not fetch rich meeting details for {meeting_code}. "
+                "Keeping the saved version."
+            )
+            return False
         if rich_meeting is None:
             print(
                 f"Warning: Could not fetch rich meeting details for {meeting_code}. "
