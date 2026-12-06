@@ -7,7 +7,7 @@ from pathlib import Path
 from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError
 
-from config import OUTPUT_DIR_PROCESSED
+from config import OUTPUT_DIR_PROCESSED, records_refresh_from
 from src.fetch_models import year_only
 from src.load.database import SessionLocal, engine
 from src.load.models import (
@@ -167,16 +167,26 @@ def load_attendance_to_database(batch_size: int = 2000) -> None:
     # A check is complete when the database has as many rows for it as the file. A load
     # that died between two commits can leave a check part-loaded; only those are re-read.
     file_counts: dict[str, int] = {}
+    refresh_from = records_refresh_from()
+    recent: set[str] = set()  # refreshed by the fetch: replaced, not only completed (RV-46)
     with open(attendance_file, encoding="utf-8") as f:
         for line in f:
             if not line.strip():
                 continue
             try:
-                v_uuid = json.loads(line).get("voting_uuid")
+                row = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            v_uuid = row.get("voting_uuid")
             file_counts[v_uuid] = file_counts.get(v_uuid, 0) + 1
+            if (row.get("session_date") or "")[:10] >= refresh_from:
+                recent.add(v_uuid)
 
+    recent_uuids = sorted(recent)
+    for i in range(0, len(recent_uuids), 500):
+        session.query(Attendance).filter(
+            Attendance.voting_uuid.in_(recent_uuids[i : i + 500])
+        ).delete(synchronize_session=False)
     db_counts = dict(
         session.query(Attendance.voting_uuid, func.count(Attendance.id))
         .group_by(Attendance.voting_uuid)
@@ -601,6 +611,7 @@ def load_votes_to_database(years: list[int | str] | None = None, batch_size: int
         }
         voting_batch = []
         vote_batch = []
+        refresh_from = records_refresh_from()
 
         for vfile in vote_files:
             print(f"Loading votes from {vfile.name}...")
@@ -619,6 +630,17 @@ def load_votes_to_database(years: list[int | str] | None = None, batch_size: int
                     v_uuid = record.get("voting_uuid")
                     if not v_uuid:
                         continue
+
+                    if (
+                        v_uuid in existing_votings
+                        and (record.get("sitting_date") or "") >= refresh_from
+                    ):
+                        # Refreshed by the fetch: the saved voting and its votes are replaced,
+                        # so a correction by Riigikogu reaches the site (RV-46)
+                        session.query(Vote).filter(Vote.voting_uuid == v_uuid).delete()
+                        session.query(Voting).filter(Voting.uuid == v_uuid).delete()
+                        del existing_votings[v_uuid]
+                        total_votings_updated += 1
 
                     if v_uuid in existing_votings:
                         db_s_date, db_s_dt, db_s_uuid, db_s_title = existing_votings[v_uuid]
@@ -750,6 +772,7 @@ def load_agenda_items_to_database(batch_size: int = 2000) -> int:
     total_updated = 0
     try:
         existing_uuids = set(r[0] for r in session.query(AgendaItem.agenda_item_uuid).all())
+        in_file: set[str] = set()
         new_objects = []
 
         with open(fpath, encoding="utf-8") as f:
@@ -767,6 +790,7 @@ def load_agenda_items_to_database(batch_size: int = 2000) -> int:
                 u = record.get("agenda_item_uuid")
                 if not u:
                     continue
+                in_file.add(u)
 
                 v_uuids = record.get("voting_uuids")
                 v_uuids_json = (
@@ -814,8 +838,18 @@ def load_agenda_items_to_database(batch_size: int = 2000) -> int:
         if new_objects:
             session.bulk_save_objects(new_objects)
             new_objects.clear()
+        # The file is the whole history: an item fetch_agenda dropped (Riigikogu no longer lists
+        # it) goes from the database too (RV-46)
+        gone = sorted(existing_uuids - in_file) if in_file else []
+        for i in range(0, len(gone), 500):
+            session.query(AgendaItem).filter(
+                AgendaItem.agenda_item_uuid.in_(gone[i : i + 500])
+            ).delete(synchronize_session=False)
         session.commit()
-        print(f"Done loading agenda items ({total_added} added, {total_updated} updated).")
+        print(
+            f"Done loading agenda items ({total_added} added, {total_updated} updated, "
+            f"{len(gone)} removed)."
+        )
     except Exception:
         session.rollback()
         raise

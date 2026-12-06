@@ -223,6 +223,32 @@ def fetch_api_with_retry(
     return None
 
 
+def drop_unlisted(
+    existing_records: dict[str, dict], agenda_data: dict, start: str, end: str
+) -> int:
+    """Remove saved items of sittings in [start, end] that Riigikogu's agenda for that range no
+    longer lists; they stayed with the sitting for good (RV-46 of the 2026-12-05 audit). An
+    answer listing no item at all removes nothing: more likely a fault than an empty month."""
+    listed = {
+        item.get("uuid")
+        for sitting in agenda_data.get("sittings") or []
+        if isinstance(sitting, dict)
+        for item in sitting.get("agendaItems") or []
+        if isinstance(item, dict)
+    }
+    if not listed:
+        return 0
+    gone = [
+        u
+        for u, r in existing_records.items()
+        if start <= (r.get("sitting_date") or "") <= end and u not in listed
+    ]
+    for u in gone:
+        logger.info("Removing agenda item %s: no longer on Riigikogu's agenda", u)
+        del existing_records[u]
+    return len(gone)
+
+
 def load_existing_agenda_items(filepath: Path) -> dict[str, dict]:
     """Load existing agenda items from JSONL file into a dict keyed by agenda_item_uuid."""
     records = {}
@@ -738,6 +764,7 @@ def fetch_agenda_items(
     has_errors = False
     total_added = 0
     total_updated = 0
+    total_removed = 0
 
     for m_start, m_end in month_ranges:
         logger.info("Fetching agenda items and verbatims for %s to %s...", m_start, m_end)
@@ -765,12 +792,14 @@ def fetch_agenda_items(
         )
         total_added += added
         total_updated += updated
+        total_removed += drop_unlisted(existing_records, agenda_data, m_start, m_end)
 
     write_agenda_items_atomic(target_file, existing_records)
     logger.info(
-        "Saved agenda items: %d added, %d updated (total %d records in file)",
+        "Saved agenda items: %d added, %d updated, %d removed (total %d records in file)",
         total_added,
         total_updated,
+        total_removed,
         len(existing_records),
     )
 
