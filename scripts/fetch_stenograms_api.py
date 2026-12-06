@@ -558,9 +558,16 @@ def save_session_to_jsonl(year_str: str, source_file_key: str, speeches: list[di
             f.writelines(new_lines)
         os.replace(tmp_file, out_file)
     else:
-        with open(out_file, "a", encoding="utf-8") as f:
+        # A new sitting goes in by the same temporary file and replace: appended in place, a run
+        # stopped mid-write left half a sitting, or a broken line that swallowed the next
+        # sitting's first speech (RV-41 of the 2026-12-05 audit)
+        if existing_lines and not existing_lines[-1].endswith("\n"):
+            existing_lines[-1] += "\n"
+        with open(tmp_file, "w", encoding="utf-8") as f:
+            f.writelines(existing_lines)
             for s in speeches:
                 f.write(json.dumps(s, ensure_ascii=False) + "\n")
+        os.replace(tmp_file, out_file)
 
 
 def compute_duration_seconds(start_time_str: str | None, end_time_str: str | None) -> int | None:

@@ -199,7 +199,9 @@ def restore_blocked_files_from_snapshot(snapshot_dir: str, processed_dir: str) -
         snap_file = os.path.join(snapshot_dir, fname)
         target_file = os.path.join(processed_dir, fname)
         if os.path.exists(snap_file):
-            shutil.copy2(snap_file, target_file)
+            # copied beside it and replaced: a stopped copy never leaves half a file (RV-41)
+            shutil.copy2(snap_file, f"{target_file}.tmp")
+            os.replace(f"{target_file}.tmp", target_file)
             restored.append(fname)
             print(f"Notice: Restored blocked file {fname} from snapshot before DB sync.")
         elif os.path.exists(target_file):

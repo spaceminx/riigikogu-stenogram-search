@@ -3019,3 +3019,37 @@ def test_integrity_count_that_cannot_be_fetched_is_unverified_not_fine(tmp_path,
     assert {s["code"] for s in report["unverified_sessions"]} == {older, newer}
     verified = json.loads((tmp_path / ".integrity_verified.json").read_text(encoding="utf-8"))
     assert verified == {}  # compared again next run
+
+
+def test_a_new_sitting_stopped_mid_write_leaves_the_year_file_as_it_was(tmp_path, monkeypatch):
+    """RV-41 of the 2026-12-05 audit: a new sitting was appended in place, so a stopped run
+    left half of it in the file, or a broken line that swallowed the next sitting's first
+    speech."""
+    import scripts.fetch_stenograms_api as fsa
+
+    monkeypatch.setattr(fsa, "OUTPUT_DIR_PROCESSED", str(tmp_path))
+    year_file = tmp_path / "2026.jsonl"
+    old = {"date": "2026-11-03", "source_file": "2026-11-03_1000.api", "text": "vana"}
+    year_file.write_text(json.dumps(old, ensure_ascii=False), encoding="utf-8")  # no newline
+    before = year_file.read_text(encoding="utf-8")
+    new = [
+        {"date": "2026-11-04", "source_file": "2026-11-04_1000.api", "text": f"uus {n}"}
+        for n in range(5)
+    ]
+    real_dumps, written = json.dumps, []
+
+    def stops_on_the_third(obj, **kw):
+        written.append(obj)
+        if len(written) == 3:
+            raise OSError("No space left on device")
+        return real_dumps(obj, **kw)
+
+    monkeypatch.setattr(fsa.json, "dumps", stops_on_the_third)
+    with pytest.raises(OSError):
+        save_session_to_jsonl("2026", "2026-11-04_1000.api", new)
+    assert year_file.read_text(encoding="utf-8") == before
+
+    monkeypatch.setattr(fsa.json, "dumps", real_dumps)
+    save_session_to_jsonl("2026", "2026-11-04_1000.api", new)
+    rows = [json.loads(line) for line in year_file.read_text(encoding="utf-8").splitlines()]
+    assert [r["text"] for r in rows] == ["vana", "uus 0", "uus 1", "uus 2", "uus 3", "uus 4"]
