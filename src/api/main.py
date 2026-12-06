@@ -24,7 +24,9 @@ async def lifespan(app: FastAPI):
         else:
             logger.info("Schema up to date")
     except Exception as e:
-        logger.warning("Database schema check on startup encountered an issue: %s", e)
+        # The app still starts, to answer what the old schema allows; / answers 503 until the
+        # schema is the code's, so the health check restarts it to try again (RV-48)
+        logger.error("Database schema check on startup failed: %s", e)
     yield
 
 

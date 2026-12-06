@@ -65,6 +65,7 @@ from src.api.votings import (
 )
 from src.load.data_version import data_version
 from src.load.database import SessionLocal
+from src.load.migrations import MIGRATIONS
 from src.load.models import (
     AgendaItem,
     Attendance,
@@ -112,10 +113,14 @@ def validate_membership(membership: str | None) -> None:
 
 @router.get("/")
 def root():
+    """The health check (Docker HEALTHCHECK, deploy, uptime): the database answers and its
+    schema is the code's. A migration that failed on startup left the new code on the old
+    schema while this stayed green (RV-48 of the 2026-12-05 audit); now it is 503, so the
+    health check restarts the container and the startup tries the migration again."""
     session = SessionLocal()
     try:
         session.execute(text("SELECT id, status FROM speeches LIMIT 1"))
-        return {"status": "ok"}
+        schema = session.execute(text("SELECT max(version) FROM schema_migrations")).scalar()
     except Exception as e:
         logger.error("Healthcheck database query failed: %s", e)
         raise HTTPException(
@@ -124,6 +129,14 @@ def root():
         ) from e
     finally:
         session.close()
+    expected = MIGRATIONS[-1][0]
+    if (schema or "") < expected:
+        logger.error("Database schema is at %s, the code needs %s", schema, expected)
+        raise HTTPException(
+            status_code=503,
+            detail=f"Andmebaasi skeem on vananenud ({schema}, vaja {expected}).",
+        )
+    return {"status": "ok"}
 
 
 @router.get("/memberships")

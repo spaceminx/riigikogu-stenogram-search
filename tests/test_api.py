@@ -2368,3 +2368,27 @@ def test_next_membership_simulation(monkeypatch):
                 f.write(old_content)
         elif os.path.exists(memberships_file):
             os.remove(memberships_file)
+
+
+def test_the_health_check_fails_while_the_schema_lags_the_code():
+    """RV-48 of the 2026-12-05 audit: a migration that failed on startup left / green."""
+    from sqlalchemy import text as sql
+
+    from src.load.migrations import MIGRATIONS
+
+    latest = MIGRATIONS[-1]
+    assert client.get("/").status_code == 200
+    session = SessionLocal()
+    try:
+        session.execute(sql("DELETE FROM schema_migrations WHERE version = :v"), {"v": latest[0]})
+        session.commit()
+        res = client.get("/")
+        assert res.status_code == 503 and "skeem" in res.json()["detail"]
+    finally:
+        session.execute(
+            sql("INSERT INTO schema_migrations (version, name, applied_at) VALUES (:v, :n, 'x')"),
+            {"v": latest[0], "n": latest[1]},
+        )
+        session.commit()
+        session.close()
+    assert client.get("/").status_code == 200
