@@ -15,3 +15,6 @@ backfill_report*.json
 
 logs/
 *.bak
+# A local copy of the brand book (riigivaade-shorts brand/) is an internal page: never in the
+# public repo (RV-59 of the 2026-12-05 audit)
+brand/

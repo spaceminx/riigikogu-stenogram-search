@@ -59,7 +59,7 @@ describe("robots.txt", () => {
     const has = (key, value) => rules.some((r) => r.key === key && r.value === value);
     assert.ok(has("disallow", "/otsing"));
     assert.ok(has("disallow", "/*?"));
-    assert.ok(has("allow", "/favicon.svg")); // loaded as /favicon.svg?v=2
+    assert.ok(has("allow", "/mark.png")); // loaded as /mark.png?v=3
     assert.match(robots, /^Sitemap: https:\/\/www\.riigivaade\.me\/sitemap\.xml$/m);
   });
 });

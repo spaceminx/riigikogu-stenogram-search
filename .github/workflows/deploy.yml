@@ -41,6 +41,10 @@ jobs:
           DEPLOY_DIR="${{ secrets.DEPLOY_DIR }}"
           git config --global --add safe.directory "$DEPLOY_DIR"
           cd "$DEPLOY_DIR" || exit 1
+          # The commit the running container was built from: a deploy that fails before the
+          # new container runs puts the checkout back here, so it never claims code that is not
+          # running (the monthly release records it as git_commit). RV-61 of the 2026-12-05 audit
+          PREVIOUS_SHA="$(git rev-parse HEAD)"
           git fetch origin master
           if [ -n "$CI_SHA" ]; then
             # Deploy only the commit CI passed. If master has moved on, the newer commit's own
@@ -76,6 +80,7 @@ jobs:
           while lock_held; do
             if [ "$WAITED" -ge "$MAX_WAIT" ]; then
               echo "Error: Database sync is still running after 45 minutes ($LOCK_FILE). Aborting deploy."
+              git reset --hard "$PREVIOUS_SHA"
               exit 1
             fi
 
@@ -84,7 +89,24 @@ jobs:
             WAITED=$((WAITED + INTERVAL))
           done
 
-          docker compose up -d --build
+          # Build first, with retries (a network blip once failed two deploys at pip install),
+          # and swap the container only once the image is built
+          built=0
+          for attempt in 1 2 3; do
+            if docker compose build backend; then
+              built=1
+              break
+            fi
+            echo "Build attempt $attempt failed."
+            if [ "$attempt" -lt 3 ]; then sleep 60; fi
+          done
+          if [ "$built" -ne 1 ]; then
+            echo "Error: the image did not build; the old container keeps running and the checkout goes back to $PREVIOUS_SHA."
+            git reset --hard "$PREVIOUS_SHA"
+            exit 1
+          fi
+
+          docker compose up -d
 
       - name: Verify service health
         run: |

@@ -111,11 +111,23 @@ export function monthTitle(date) {
   return `${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }
 
+// Riigikogu's days are Tallinn days: "today" is the date in Tallinn wherever the reader is, so
+// every view opens on the same membership on the first day of a new one (RV-57 of the
+// 2026-12-05 audit)
+export function tallinnToday(now = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Tallinn",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
 // Memberships the site covers (XIII onwards) that have already convened. A newly elected
 // membership is listed upstream before it convenes and must not show up in filters yet.
 export function visibleMemberships(memberships, today = new Date()) {
   if (!Array.isArray(memberships)) return [];
-  const todayKey = typeof today === "string" ? today : toDateKey(today);
+  const todayKey = typeof today === "string" ? today : tallinnToday(today);
   return memberships.filter(
     (m) => m.number >= FIRST_MEMBERSHIP && m.start_date && m.start_date <= todayKey
   );

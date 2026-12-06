@@ -18,7 +18,7 @@ describe("vercel.json", () => {
   it("caches icons and the share image for a day", () => {
     const rule = config.headers.find((r) => r.source.includes("favicon.ico"));
     assert.ok(rule, "icon rule missing");
-    for (const file of ["favicon.ico", "favicon.svg", "apple-touch-icon.png", "og-image.png"]) {
+    for (const file of ["favicon.ico", "mark.png", "apple-touch-icon.png", "og-image.png"]) {
       assert.ok(rule.source.includes(file), `${file} not covered`);
       assert.ok(fs.existsSync(new URL(`../public/${file}`, import.meta.url)), `${file} missing`);
     }

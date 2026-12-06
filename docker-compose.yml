@@ -10,9 +10,12 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - ./database:/app/database
-      - ./data:/app/data
+      # The API only reads data/ (memberships, factions): read-only, so code run in this
+      # internet-facing container cannot change the files the pipeline uploads to B2 (RV-60)
+      - ./data:/app/data:ro
     environment:
       - PYTHONUNBUFFERED=1
+    # Must not hold B2 keys: they belong in .env.pipeline, which only the pipeline loads
     env_file:
       - .env
     deploy:

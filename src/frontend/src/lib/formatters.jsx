@@ -16,17 +16,24 @@ export const SHORT_MONTHS = [
   "dets",
 ];
 
+// The update time in Tallinn time, the site's time, wherever the reader is (RV-57)
+const SYNC_TIME = new Intl.DateTimeFormat("et-EE", {
+  timeZone: "Europe/Tallinn",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
 export function formatSyncTime(isoStr) {
   if (!isoStr) return "";
   try {
     const d = new Date(isoStr);
     if (isNaN(d.getTime())) return "";
-    const day = String(d.getDate()).padStart(2, "0");
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const year = d.getFullYear();
-    const hours = String(d.getHours()).padStart(2, "0");
-    const minutes = String(d.getMinutes()).padStart(2, "0");
-    return `${day}.${month}.${year} ${hours}:${minutes}`;
+    const part = Object.fromEntries(SYNC_TIME.formatToParts(d).map((p) => [p.type, p.value]));
+    return `${part.day}.${part.month}.${part.year} ${part.hour}:${part.minute}`;
   } catch {
     return "";
   }

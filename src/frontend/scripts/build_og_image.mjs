@@ -21,12 +21,9 @@ const fonts = [
   fontFace("Mono", "source-code-pro", "source-code-pro-latin-ext-wght-normal.woff2"),
 ].join("\n");
 
-const mark = `
-  <svg width="100" height="100" viewBox="0 0 40 40" aria-hidden="true">
-    <rect width="40" height="40" rx="6" fill="#2E3F78"/>
-    <path d="M14 21a5 5 0 1 1 0 10c0 3.4-2 6-5 7.4l-.9-1.8c1.7-1 2.8-2.6 3.1-4.5A5 5 0 0 1 14 21z" fill="#FFFFFF"/>
-    <path d="M27 21a5 5 0 1 1 0 10c0 3.4-2 6-5 7.4l-.9-1.8c1.7-1 2.8-2.6 3.1-4.5A5 5 0 0 1 27 21z" fill="#F0A47E"/>
-  </svg>`;
+// The brand mark is one file, assets/mark.png in the brand book, and is not redrawn (RV-58)
+const markData = fs.readFileSync(path.join(rootDir, "public", "mark.png")).toString("base64");
+const mark = `<img src="data:image/png;base64,${markData}" width="100" height="100" alt="">`;
 
 const html = `<!doctype html>
 <html lang="et">
@@ -40,14 +37,14 @@ html, body { margin: 0; }
   height: 630px;
   box-sizing: border-box;
   padding: 76px 84px;
-  background: #1C1F26;
+  background: #121419; /* Öö */
   color: #FFFFFF;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
 .brand { display: flex; align-items: center; gap: 26px; }
-.wordmark { font-family: "Serif"; font-weight: 600; font-size: 76px; line-height: 1; }
+.wordmark { font-family: "Serif"; font-weight: 700; font-size: 76px; line-height: 1; }
 .headline { font-family: "Serif"; font-weight: 600; font-size: 58px; line-height: 1.18; max-width: 980px; margin: 0; }
 .footer { font-family: "Mono"; font-size: 27px; letter-spacing: 0.04em; color: #C8CBD3; margin-top: 22px; }
 </style>
@@ -57,7 +54,7 @@ html, body { margin: 0; }
     <div class="brand">${mark}<span class="wordmark">Riigivaade</span></div>
     <div>
       <p class="headline">Riigikogu kõned, hääletused ja kohalolek ühes kohas</p>
-      <div class="footer">STENOGRAMMID 2015– · RIIGIVAADE.ME</div>
+      <div class="footer">Stenogrammid 2015– · riigivaade.me</div>
     </div>
   </div>
 </body>

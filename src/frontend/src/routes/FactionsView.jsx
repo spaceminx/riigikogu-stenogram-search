@@ -2,7 +2,7 @@ import React, { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import useSWR from "swr";
 import { fetchFactions } from "../lib/api";
-import { formatDate } from "../lib/calendarUtils";
+import { formatDate, tallinnToday } from "../lib/calendarUtils";
 import { formatFactionName } from "../lib/formatters";
 import {
   ROLE_LABELS,
@@ -184,7 +184,7 @@ export function FactionsView({ memberships = [], membershipsLoading = false }) {
 
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayStr = useMemo(() => tallinnToday(), []);
   const defaultMembership = useMemo(() => {
     if (!memberships || memberships.length === 0) return null;
     const started = memberships.find((m) => m.start_date && m.start_date <= todayStr);

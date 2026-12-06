@@ -4,6 +4,8 @@ Production deployments run automatically on push to `master` (after CI succeeds)
 
 An automatic deploy checks out exactly the commit its CI run tested. If `master` has moved on by then, it deploys nothing and leaves it to the newer commit's CI run, so a commit whose CI is still running or has failed never reaches the server. A manual run deploys the current `origin/master`.
 
+The deploy builds the new image (three attempts, a minute apart) before it replaces the running container. If the build fails, or a database sync holds the lock for more than 45 minutes, the old container keeps running and the checkout is reset to the commit it was built from, so the working directory never names code that is not running; the failed run is mailed by GitHub to the repository owner (RV-61 of the 2026-12-05 audit).
+
 ## Deployment Configuration
 The self-hosted deployment runner requires the repository secret `DEPLOY_DIR` to be configured in GitHub:
 - Go to repository **Settings** -> **Secrets and variables** -> **Actions** -> **Secrets**.
@@ -32,7 +34,7 @@ The `pipeline` service loads `.env` for baseline configuration and overrides cre
 - `B2_KEY_ID`
 - `B2_APP_KEY`
 
-Because the pipeline runs in a separate one-off container (`profiles: ["jobs"]`), Backblaze B2 write credentials never live inside the long-running API backend container.
+Because the pipeline runs in a separate one-off container (`profiles: ["jobs"]`), Backblaze B2 write credentials stay out of the long-running API backend container, as long as they are only in `.env.pipeline`: the backend loads `.env`, so `B2_KEY_ID` and `B2_APP_KEY` must not be there (check on the server with `grep -c '^B2_' .env`, which should print 0). The backend also mounts `data/` read-only; only `database/` is writable for it (RV-60 of the 2026-12-05 audit).
 
 ### Health and uptime
 The backend container's health check (`scripts/healthcheck.py`) calls `GET /` every 30 seconds; after 3 failures in a row it stops the server, and `restart: unless-stopped` starts the container again. `GET /` answers 503 while the database's newest migration is older than the code's (a migration that failed on startup, e.g. on a database locked by a sync), so the restart tries the migration again; the deploy's health check fails the same way. From outside, `.github/workflows/uptime.yml` checks `https://api.riigivaade.me/` and `https://www.riigivaade.me/` every 30 minutes; GitHub mails a failed run to the repository owner.
