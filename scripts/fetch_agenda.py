@@ -21,7 +21,7 @@ import requests
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from config import OUTPUT_DIR_PROCESSED, UNEDITED_REFETCH_DAYS
-from scripts.fetch_stenograms_api import clean_html, get_month_ranges
+from scripts.fetch_stenograms_api import clean_html, get_month_ranges, verbatim_sitting_date
 from src.api.votings import format_session_source_file
 from src.fetch_models import (
     AgendaPlenary,
@@ -118,8 +118,7 @@ def is_valid_uuid(val: str | None) -> bool:
 
 def map_verbatim_to_source_file(verbatim: dict) -> str:
     """Map a verbatim sitting to our source_file name (YYYY-MM-DD_HHMM.api)."""
-    v_date = verbatim.get("date") or ""
-    sitting_date = v_date.split("T")[0] if v_date else ""
+    sitting_date = verbatim_sitting_date(verbatim)  # Tallinn's day, as votings have it (RV-89)
     candidate_time = None
 
     v_link = verbatim.get("link") or ""

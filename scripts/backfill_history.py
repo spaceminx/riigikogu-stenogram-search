@@ -26,6 +26,7 @@ from scripts.fetch_stenograms_api import (
     link_speech_aliases,
     load_persons_metadata,
     parse_meeting_speeches,
+    verbatim_sitting_date,
 )
 from scripts.upload_to_b2 import upload_to_b2
 from src.load.lock import sync_lock
@@ -371,7 +372,7 @@ def run_backfill(
                 )
                 continue
 
-            v_date = verbatim.get("date", "").split("T")[0]
+            v_date = verbatim_sitting_date(verbatim)  # Tallinn's day (RV-89)
             if not v_date:
                 continue
 

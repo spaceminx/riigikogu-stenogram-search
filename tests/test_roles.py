@@ -196,3 +196,19 @@ def test_renamed_faction_has_its_later_name_and_both_names_for_filters():
     assert faction_names("Isamaa fraktsioon") == ["Isamaa fraktsioon", irl]
     assert faction_names(irl) == ["Isamaa fraktsioon", irl]
     assert faction_names("Eesti 200 fraktsioon") == ["Eesti 200 fraktsioon"]
+
+
+def test_a_date_before_every_government_period_is_unknown_not_opposition():
+    """RV-91 of the 2026-12-05 audit: Reform governed in 2011, the data does not say so."""
+    first = min(p["from"] for p in load_governments())
+    before = (date.fromisoformat(first) - timedelta(days=1)).isoformat()
+    assert role(REF, "2011-04-03") == "unknown"
+    assert role(REF, before) == "unknown"
+    assert role(REF, first) != "unknown"
+    engine = create_engine("sqlite://")
+    with engine.connect() as conn:
+        for d in ("2011-04-03", before, first):
+            sql_role = conn.execute(select(role_expression(literal(REF), literal(d)))).scalar()
+            assert sql_role == role(REF, d), d
+        no_date = conn.execute(select(role_expression(literal(REF), literal(None)))).scalar()
+        assert no_date == "unknown"

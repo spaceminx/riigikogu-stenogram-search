@@ -6,7 +6,7 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import requests
@@ -842,6 +842,47 @@ def parse_meeting_speeches(
     return speeches_to_save, meeting_status
 
 
+def _last_sunday(year: int, month: int) -> int:
+    """The day of the month's last Sunday (March or October: 31 days)."""
+    last = datetime(year, month, 31)
+    return 31 - (last.weekday() + 1) % 7
+
+
+def tallinn_date(moment: datetime) -> str:
+    """The day in Tallinn of an aware time: EET, and EEST from the last Sunday of March to the
+    last Sunday of October at 01:00 UTC (the EU rule, Estonia's since 2002). Worked out here, as
+    the slim image may have no time zone database."""
+    utc = moment.astimezone(UTC).replace(tzinfo=None)
+    summer_from = datetime(utc.year, 3, _last_sunday(utc.year, 3), 1)
+    summer_to = datetime(utc.year, 10, _last_sunday(utc.year, 10), 1)
+    offset = 3 if summer_from <= utc < summer_to else 2
+    return (utc + timedelta(hours=offset)).date().isoformat()
+
+
+def verbatim_sitting_date(verbatim: dict) -> str:
+    """A verbatim's sitting day in Tallinn time, as its votings and agenda have it; "" when it has
+    none. The meeting code (YYYYMMDDHHMM, local time) says it; else the date, a UTC time, is turned
+    into Tallinn's. The date's own day put a sitting from after midnight on the day before
+    (RV-89 of the 2026-12-05 audit)."""
+    link = verbatim.get("link") or ""
+    code = link.rstrip("/").split("/")[-1].split("?")[0]
+    if len(code) == 12 and code.isdigit():
+        try:
+            return datetime.strptime(code[:8], "%Y%m%d").date().isoformat()
+        except ValueError:
+            pass
+    raw = str(verbatim.get("date") or "")
+    if not raw:
+        return ""
+    try:
+        moment = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return raw.split("T")[0]
+    if moment.tzinfo is None:
+        return moment.date().isoformat()
+    return tallinn_date(moment)
+
+
 def process_single_verbatim(
     verbatim: dict,
     faction_map: dict,
@@ -866,11 +907,11 @@ def process_single_verbatim(
             print(f"Skipping ignored verbatim {meeting_code}: {IGNORED_VERBATIMS[meeting_code]}")
             return True
 
-        v_date_str = verbatim.get("date")
+        v_date_str = verbatim_sitting_date(verbatim)
         if not v_date_str:
             return True
 
-        v_dt = datetime.strptime(v_date_str.split("T")[0], "%Y-%m-%d")
+        v_dt = datetime.strptime(v_date_str, "%Y-%m-%d")
         year_str = v_dt.strftime("%Y")
         date_formatted = v_dt.strftime("%Y-%m-%d")
 
@@ -1182,10 +1223,10 @@ def fetch_and_process_stenograms(
                 ):
                     continue
 
-                v_date_str = verbatim.get("date")
+                v_date_str = verbatim_sitting_date(verbatim)
                 if v_date_str:
                     try:
-                        v_dt = datetime.strptime(v_date_str.split("T")[0], "%Y-%m-%d")
+                        v_dt = datetime.strptime(v_date_str, "%Y-%m-%d")
                         d_fmt = v_dt.strftime("%Y-%m-%d")
                         t_fmt = "0000"
                         if v_link and len(v_link) >= 4 and v_link[-4:].isdigit():

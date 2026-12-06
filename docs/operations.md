@@ -19,7 +19,7 @@ Database schema changes are managed via numbered migrations recorded in the `sch
 - Migrations run automatically and idempotently at API startup and during daily database sync (`apply_migrations()`).
 
 ## Production Database Migration
-When deploying updates with schema additions, the deployment applies pending migrations and creates missing indexes upon backend initialization via `apply_migrations()` and `create_indexes()`. No image rebuild or downtime is required.
+When deploying updates with schema additions, the backend applies pending migrations on startup (`apply_migrations()`). Indexes are not made then: `create_indexes()` runs in `scripts/sync_database.py` (the daily pipeline) and `scripts/build_full_database.py`, so a new index exists after the next daily sync, and a query that needs it may be slow until then. To make it at once: `docker compose run --rm pipeline python scripts/sync_database.py` (RV-90 of the 2026-12-05 audit).
 
 ## Server Daily Pipeline
 The daily pipeline runs on the server under a single sync lock (`database/.sync.lock`, a kernel `flock` that is released if the process dies, so a leftover file never blocks the next run) inside a dedicated, one-off `pipeline` container:
@@ -42,8 +42,15 @@ The backend container's health check (`scripts/healthcheck.py`) calls `GET /` ev
 ### Scheduled Cron Job
 The intended server cron command (replacing the old `sync_database.py` cron line):
 ```bash
-cd <DEPLOY_DIR> && docker compose run --rm -T pipeline python scripts/daily_pipeline.py >> logs/daily_pipeline.log 2>&1; curl -fsS -m 10 --retry 3 https://hc-ping.com/<uuid>/$? >> logs/daily_pipeline.log 2>&1
+cd <DEPLOY_DIR> && sh scripts/rotate_log.sh logs/daily_pipeline.log; docker compose run --rm -T pipeline python scripts/daily_pipeline.py >> logs/daily_pipeline.log 2>&1; curl -fsS -m 10 --retry 3 https://hc-ping.com/<uuid>/$? >> logs/daily_pipeline.log 2>&1
 ```
+
+### Logs and Retention
+- The backend's and the pipeline's container logs: Docker's json-file driver, at most 3 files of 10 MB a container (`x-logging` in `docker-compose.yml`), some weeks of output. uvicorn runs with `--no-access-log`, so requests and their query strings (search words) are not logged; errors and warnings are.
+- The cron jobs' logs in `logs/` (`daily_pipeline.log`, `backup.log`, `monthly_release.log`): `scripts/rotate_log.sh` moves a log past 5 MB to `<log>.1` before the job appends, so each keeps at most about 10 MB, months of runs.
+- Page views are counted by `/system/hit` per hour, page and `utm_source` tag (see `/andmed`), not from logs.
+
+An existing container takes the log limits when it is created again (`docker compose up -d` after the deploy). The crontab lines above and in `docs/open-data.md` need the `rotate_log.sh` call added by hand on the server (RV-67 of the 2026-12-05 audit).
 
 ### Running by Hand
 To run the full pipeline manually on the server:
@@ -64,7 +71,7 @@ A rebuild from B2 is limited by the 1 GB/day download cap, so the database is al
 
 Root crontab (Sunday 05:00, away from the 07:00 pipeline):
 ```cron
-0 5 * * 0 python3 <DEPLOY_DIR>/scripts/backup_database.py --dest /mnt/c/Users/<user>/RiigivaadeBackups --keep 4 >> <DEPLOY_DIR>/logs/backup.log 2>&1; curl -fsS -m 10 --retry 3 https://hc-ping.com/<uuid>/$? >> <DEPLOY_DIR>/logs/backup.log 2>&1
+0 5 * * 0 sh <DEPLOY_DIR>/scripts/rotate_log.sh <DEPLOY_DIR>/logs/backup.log; python3 <DEPLOY_DIR>/scripts/backup_database.py --dest /mnt/c/Users/<user>/RiigivaadeBackups --keep 4 >> <DEPLOY_DIR>/logs/backup.log 2>&1; curl -fsS -m 10 --retry 3 https://hc-ping.com/<uuid>/$? >> <DEPLOY_DIR>/logs/backup.log 2>&1
 ```
 
 Restore:

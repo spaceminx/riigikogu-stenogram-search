@@ -33,5 +33,5 @@ The script `scripts/monthly_release.py` automates the end-to-end monthly release
 
 Server cron job (runs on the 1st of every month at 09:00):
 ```cron
-0 9 1 * * cd <DEPLOY_DIR> && docker compose run --rm -T -e GIT_COMMIT=$(git -C <DEPLOY_DIR> -c safe.directory=<DEPLOY_DIR> rev-parse HEAD) pipeline python scripts/monthly_release.py >> logs/monthly_release.log 2>&1; curl -fsS -m 10 --retry 3 https://hc-ping.com/<uuid>/$? >> logs/monthly_release.log 2>&1
+0 9 1 * * cd <DEPLOY_DIR> && sh scripts/rotate_log.sh logs/monthly_release.log; docker compose run --rm -T -e GIT_COMMIT=$(git -C <DEPLOY_DIR> -c safe.directory=<DEPLOY_DIR> rev-parse HEAD) pipeline python scripts/monthly_release.py >> logs/monthly_release.log 2>&1; curl -fsS -m 10 --retry 3 https://hc-ping.com/<uuid>/$? >> logs/monthly_release.log 2>&1
 ```

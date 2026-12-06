@@ -50,3 +50,12 @@ describe("pageHitFor (RV-52)", () => {
     assert.deepEqual(pageHitFor(null, "/", "", null), { path: "/", source: "" });
   });
 });
+
+it("the privacy text names what is stored and counted (RV-92 of the 2026-12-05 audit)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const page = await readFile(new URL("../src/routes/PrivacyView.jsx", import.meta.url), "utf8");
+  const text = page.replace(/\s+/g, " ");
+  assert.match(text, /utm_source-märgis/);
+  assert.match(text, /ignore_hits=1/);
+  assert.doesNotMatch(text, /viiteallikas/);
+});
