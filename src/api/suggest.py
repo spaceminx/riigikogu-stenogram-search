@@ -30,11 +30,23 @@ def clear_suggest_cache() -> None:
     _SUGGEST_CACHE["prefixes"].clear()
 
 
-def get_prefix_next(prefix: str) -> str:
-    """Calculate upper bound for SQLite B-tree range query."""
+def get_prefix_next(prefix: str) -> str | None:
+    """Calculate upper bound for SQLite B-tree range query.
+
+    The bound is the prefix with its last character raised by one. U+D7FF steps over the
+    surrogates (which SQLite cannot encode) to U+E000, and U+10FFFF, the last character,
+    carries to the one before it; a prefix of only U+10FFFF has no bound (None). RV-50 of
+    the 2026-12-05 audit: either character used to raise and answer HTTP 500.
+    """
     if not prefix:
         return ""
-    return prefix[:-1] + chr(ord(prefix[-1]) + 1)
+    head, last = prefix[:-1], ord(prefix[-1])
+    if last == 0x10FFFF:
+        return get_prefix_next(head) if head else None
+    nxt = last + 1
+    if 0xD800 <= nxt <= 0xDFFF:
+        nxt = 0xE000
+    return head + chr(nxt)
 
 
 def get_search_suggestions(
@@ -89,7 +101,6 @@ def get_search_suggestions(
     query = (
         session.query(Lemma.lemma, Lemma.df, Lemma.pos)
         .filter(Lemma.lemma >= p_lower)
-        .filter(Lemma.lemma < p_next)
         .filter(Lemma.df.isnot(None))
         .filter(Lemma.df >= 3)
         .filter(
@@ -99,6 +110,9 @@ def get_search_suggestions(
             )
         )
     )
+
+    if p_next is not None:
+        query = query.filter(Lemma.lemma < p_next)
 
     if total_speeches > 0:
         max_df = total_speeches * MAX_SUGGESTION_DF_RATIO

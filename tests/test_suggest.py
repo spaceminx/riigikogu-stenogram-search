@@ -25,6 +25,18 @@ def test_get_prefix_next():
     assert get_prefix_next("ee") == "ef"
     assert get_prefix_next("õp") == "õq"
     assert get_prefix_next("a") == "b"
+    # RV-50: the last character and the one before the surrogates
+    assert get_prefix_next("a\ud7ff") == "a\ue000"
+    assert get_prefix_next("a\U0010ffff") == "b"
+    assert get_prefix_next("\U0010ffff\U0010ffff") is None
+
+
+@pytest.mark.parametrize("prefix", ["a%ED%9F%BF", "a%F4%8F%BF%BF", "%F4%8F%BF%BF%F4%8F%BF%BF"])
+def test_suggest_answers_edge_characters_without_error(prefix):
+    clear_suggest_cache()
+    res = client.get(f"/suggest?prefix={prefix}")
+    assert res.status_code == 200
+    assert isinstance(res.json(), list)
 
 
 def test_suggest_prefix_validation():
