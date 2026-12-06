@@ -176,7 +176,25 @@ def test_sitemap_is_cacheable():
     assert res.headers["cache-control"] == "public, max-age=3600, s-maxage=86400"
 
 
-def test_api_robots_disallows_everything():
+def test_api_robots_lets_crawlers_render_pages_but_not_search():
+    """RV-13 of the 2026-12-05 audit: the pages' content comes from the API, so crawlers may
+    read it; the answers are never indexed."""
+    from urllib.robotparser import RobotFileParser
+
     res = client.get("/robots.txt")
     assert res.status_code == 200
-    assert res.text == "User-agent: *\nDisallow: /\n"
+    robots = RobotFileParser()
+    robots.parse(res.text.splitlines())
+    base = "https://api.riigivaade.me"
+    for path in ["/persons/abc", "/speeches/123", "/votings/x", "/sessions/2026-11-12", "/drafts"]:
+        assert robots.can_fetch("Googlebot", base + path), path
+    for path in ["/search?q=eelarve", "/search/activity", "/suggest?prefix=ee", "/system/hit"]:
+        assert not robots.can_fetch("Googlebot", base + path), path
+    assert not robots.can_fetch("AhrefsBot", base + "/persons/abc")
+
+
+def test_api_answers_are_not_indexed_but_the_sitemap_is_left_alone():
+    assert client.get("/robots.txt").headers["x-robots-tag"] == "noindex"
+    assert client.get("/system/status").headers["x-robots-tag"] == "noindex"
+    assert client.get("/no-such-path").headers["x-robots-tag"] == "noindex"
+    assert "x-robots-tag" not in client.get("/sitemap.xml").headers

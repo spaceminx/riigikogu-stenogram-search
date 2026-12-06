@@ -50,6 +50,16 @@ async def lemmatizer_unavailable_handler(request: Request, exc: LemmatizerUnavai
     )
 
 
+@app.middleware("http")
+async def keep_api_out_of_search_results(request: Request, call_next):
+    """Crawlers may read the API to render the site's pages, but its answers are not pages to
+    index. The sitemap is www's (served through a rewrite), so it is left as it is."""
+    response = await call_next(request)
+    if request.url.path != "/sitemap.xml":
+        response.headers.setdefault("X-Robots-Tag", "noindex")
+    return response
+
+
 allowed_origins = [
     origin.strip() for origin in os.environ.get("ALLOWED_ORIGINS", "*").split(",") if origin.strip()
 ]

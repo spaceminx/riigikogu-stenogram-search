@@ -2410,11 +2410,37 @@ def get_sitemap():
         session.close()
 
 
+# Search engines render the site's pages, whose content comes from here, so they may read what a
+# page loads; every answer carries X-Robots-Tag: noindex (main.py), so the API itself is not
+# indexed. Search is closed as /otsing is on www, and so is the page-view counter (Disallow lines
+# first, for crawlers that take the first rule that matches rather than the longest). The SEO
+# crawlers www keeps out are kept out here too (RV-13 of the 2026-12-05 audit).
+API_ROBOTS = """User-agent: AhrefsBot
+User-agent: SemrushBot
+User-agent: MJ12bot
+User-agent: DotBot
+User-agent: BLEXBot
+User-agent: DataForSeoBot
+User-agent: Barkrowler
+User-agent: SeekportBot
+User-agent: serpstatbot
+User-agent: PetalBot
+Disallow: /
+
+User-agent: *
+Disallow: /search
+Disallow: /suggest
+Disallow: /system/hit
+Disallow: /system/analytics
+Allow: /
+"""
+
+
 @router.get("/robots.txt", response_class=Response)
 def get_robots():
-    """The API host is not for crawlers; the site's own robots.txt is served by www."""
+    """What crawlers may read on the API host; the site's own robots.txt is served by www."""
     return Response(
-        content="User-agent: *\nDisallow: /\n",
+        content=API_ROBOTS,
         media_type="text/plain; charset=utf-8",
         headers={"Cache-Control": "public, max-age=86400"},
     )
