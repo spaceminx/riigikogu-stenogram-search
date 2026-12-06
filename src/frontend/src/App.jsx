@@ -80,10 +80,15 @@ function PageTitlebar({ memberships = [] }) {
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (params.get("ignore_hits") === "1") {
-      localStorage.setItem("rv_ignore_hits", "1");
+    // Blocked site storage throws (or localStorage is null): the page must still render (RV-16)
+    try {
+      if (params.get("ignore_hits") === "1") {
+        localStorage.setItem("rv_ignore_hits", "1");
+      }
+      if (localStorage.getItem("rv_ignore_hits")) return;
+    } catch {
+      // count the view; the opt-out cannot be kept without storage
     }
-    if (localStorage.getItem("rv_ignore_hits")) return;
     const source = params.get("utm_source") || "";
     recordPageHit(pathname, source);
   }, [pathname, location.search]);
