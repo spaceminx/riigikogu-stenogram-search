@@ -112,7 +112,7 @@ describe("Open Graph middleware helpers", () => {
   });
 
   describe("resolveOgMetadata", () => {
-    it("resolves saadik with photo_url as og:image", () => {
+    it("resolves saadik with the site's own image, never the member's photo", () => {
       const meta = resolveOgMetadata("saadik", "uuid-1", {
         full_name: "Kaja Kallas",
         photo_url: "https://api.riigikogu.ee/photo.jpg",
@@ -120,7 +120,8 @@ describe("Open Graph middleware helpers", () => {
       assert.strictEqual(meta.title, "Kaja Kallas — Riigivaade");
       assert.strictEqual(meta.type, "profile");
       assert.strictEqual(meta.url, "https://www.riigivaade.me/saadik/uuid-1");
-      assert.strictEqual(meta.image, "https://api.riigikogu.ee/photo.jpg");
+      // link cards keep a copy, which the Riigikogu photo terms do not allow (audit RV-18)
+      assert.strictEqual(meta.image, null);
     });
 
     it("does NOT include og:image for other entity types", () => {
