@@ -86,6 +86,11 @@ def fetch_rich_meeting_data(meeting_code: str, max_retries: int = 3) -> dict | N
                     endpoint="stenogrammid.riigikogu.ee/api/meeting/{code}",
                     ref=meeting_code,
                 )
+                if not raw_data["stenograph"]["agendaItems"]:
+                    # A sitting always has agenda items: an empty answer is a failed fetch, not
+                    # a sitting to save (as final, when it says EDITED) with no speeches
+                    print(f"Notice: Rich meeting {meeting_code} came with no agenda items.")
+                    return None
                 return raw_data
             if resp.status_code == 429:
                 backoff = 10 * (2 ** (attempt - 1))

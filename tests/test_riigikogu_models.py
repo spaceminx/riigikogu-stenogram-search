@@ -466,3 +466,64 @@ def test_meeting_schema_error_is_not_swallowed_by_verbatim_processing(monkeypatc
         fetch_stenograms_api.process_single_verbatim(
             verbatim, {}, {}, set(), {}, set(), set(), set(), set(), {}
         )
+
+
+# ---------------------------------------------------------------------------
+# RV-10: the keys that carry the data must be there, as lists
+# ---------------------------------------------------------------------------
+RICH_MEETING = {
+    "meetingStatus": "EDITED",
+    "stenograph": {"agendaItems": [{"speeches": []}]},
+}
+
+
+@pytest.mark.parametrize(
+    ("model", "payload", "field_name"),
+    [
+        (VotingsSitting, {"uuid": "s1"}, "votings"),
+        (VotingsSitting, {"uuid": "s1", "votings": None}, "votings"),
+        (RichMeeting, {"meetingStatus": "EDITED"}, "stenograph"),
+        (RichMeeting, {"stenograph": {"agendaItems": []}}, "meetingStatus"),
+        (RichMeeting, {**RICH_MEETING, "meetingStatus": "FINAL"}, "meetingStatus"),
+        (RichMeeting, {"meetingStatus": "EDITED", "stenograph": {}}, "agendaItems"),
+        (
+            RichMeeting,
+            {"meetingStatus": "EDITED", "stenograph": {"agendaItems": None}},
+            "agendaItems",
+        ),
+        (
+            RichMeeting,
+            {"meetingStatus": "EDITED", "stenograph": {"agendaItems": [{}]}},
+            "speeches",
+        ),
+        (AgendaPlenary, {}, "sittings"),
+        (AgendaPlenary, {"sittings": [{"uuid": "a1"}]}, "agendaItems"),
+    ],
+)
+def test_data_carrying_keys_raise_when_missing_or_null(model, payload, field_name):
+    with pytest.raises(UpstreamSchemaError) as exc_info:
+        validate_response(model, payload, endpoint=f"/test/{model.__name__}", ref=field_name)
+    assert field_name in str(exc_info.value)
+
+
+def test_empty_lists_still_validate():
+    validate_response(VotingsSitting, {"votings": []}, endpoint="/test", ref="empty")
+    validate_response(AgendaPlenary, {"sittings": []}, endpoint="/test", ref="empty")
+
+
+class _Answer:
+    status_code = 200
+
+    def __init__(self, data):
+        self.data = data
+
+    def json(self):
+        return self.data
+
+
+def test_rich_meeting_with_no_agenda_items_is_a_failed_fetch(monkeypatch):
+    empty = {"meetingStatus": "EDITED", "stenograph": {"agendaItems": []}}
+    monkeypatch.setattr(fetch_stenograms_api.requests, "get", lambda *a, **k: _Answer(empty))
+    assert fetch_stenograms_api.fetch_rich_meeting_data("202610211400") is None
+    monkeypatch.setattr(fetch_stenograms_api.requests, "get", lambda *a, **k: _Answer(RICH_MEETING))
+    assert fetch_stenograms_api.fetch_rich_meeting_data("202610211400") == RICH_MEETING

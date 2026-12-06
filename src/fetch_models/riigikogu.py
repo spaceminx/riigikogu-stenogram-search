@@ -9,7 +9,7 @@ optional = legitimately missing.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -115,7 +115,8 @@ class VotingsSitting(RiigikoguBaseModel):
     title: str | None = None
     sittingDateTime: str | None = None
     membership: int | str | None = None
-    votings: list[SittingVotingSummary] | None = None
+    # The data: may be empty, never missing or null, or a renamed key would read as no votings
+    votings: list[SittingVotingSummary]
 
 
 # ---------------------------------------------------------------------------
@@ -225,16 +226,18 @@ class MeetingSpeech(RiigikoguBaseModel):
 class MeetingAgendaItem(RiigikoguBaseModel):
     id: str | int | None = None
     name: str | None = None
-    speeches: list[MeetingSpeech] | None = None
+    speeches: list[MeetingSpeech]  # may be empty, never missing or null
 
 
 class MeetingStenograph(RiigikoguBaseModel):
-    agendaItems: list[MeetingAgendaItem] | None = None
+    agendaItems: list[MeetingAgendaItem]  # may be empty, never missing or null
 
 
 class RichMeeting(RiigikoguBaseModel):
-    meetingStatus: str | None = None
-    stenograph: MeetingStenograph | None = None
+    # Required: without them a sitting would be saved as final with no speeches or video links,
+    # or an edited one stay unedited for good
+    meetingStatus: Literal["EDITED", "UNEDITED"]
+    stenograph: MeetingStenograph
 
 
 # ---------------------------------------------------------------------------
@@ -274,11 +277,11 @@ class AgendaSittingItem(RiigikoguBaseModel):
 class AgendaSitting(RiigikoguBaseModel):
     uuid: str | None = None
     sittingDateTime: str | None = None
-    agendaItems: list[AgendaSittingItem] | None = None
+    agendaItems: list[AgendaSittingItem]  # may be empty, never missing or null
 
 
 class AgendaPlenary(RiigikoguBaseModel):
-    sittings: list[AgendaSitting] | None = None
+    sittings: list[AgendaSitting]  # may be empty, never missing or null
 
 
 # ---------------------------------------------------------------------------
