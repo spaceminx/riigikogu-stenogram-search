@@ -84,6 +84,55 @@ export function PrivacyView({ onOpenMethodology }) {
             </p>
           </section>
 
+          {/* GDPR art 14: the members' data is not collected from them (RV-66 of the 2026-12-05
+              audit). A draft for the owner to check; not reviewed by a lawyer */}
+          <section>
+            <h2 style={{ fontSize: "1.15rem", marginBottom: "0.5rem" }}>
+              Õiguslik alus, säilitamine ja sinu õigused
+            </h2>
+            <ul style={{ margin: 0, paddingLeft: "1.25rem", color: "var(--color-text-muted)" }}>
+              <li>
+                Õiguslik alus: Riigikogu liikmete andmeid töödeldakse isikuandmete kaitse üldmääruse
+                artikli 6 lõike 1 punkti f alusel. Õigustatud huvi on parlamendi töö läbipaistvus ja
+                avalikkuse teavitamine.
+              </li>
+              <li>
+                Allikas: andmed pärinevad Riigikogu avaandmetest (api.riigikogu.ee) ja Riigikogu
+                veebilehelt; liikmetelt endilt andmeid ei koguta.
+              </li>
+              <li>
+                Säilitamine: kõned, hääletused ja kohalolek on parlamendi töö arhiiv ja neid
+                hoitakse seni, kuni Riigivaade töötab. Lehevaatamiste koondarvud ei ole isikuandmed.
+                Vercel ja Cloudflare hoiavad tehnilisi logisid oma tingimuste järgi.
+              </li>
+              <li>
+                Sinu õigused: võid küsida, milliseid andmeid sinu kohta avaldatakse, nõuda vigaste
+                andmete parandamist, esitada töötlemise vastu vastuväite ning seaduses ettenähtud
+                juhtudel nõuda töötlemise piiramist või andmete kustutamist. Kirjuta{" "}
+                <a
+                  href={`mailto:${CONTACT_EMAIL}`}
+                  style={{ color: "var(--color-accent)", textDecoration: "underline" }}
+                >
+                  {CONTACT_EMAIL}
+                </a>
+                .
+              </li>
+              <li>
+                Kaebeõigus: kui leiad, et sinu andmeid töödeldakse valesti, võid pöörduda
+                Andmekaitse Inspektsiooni poole (
+                <a
+                  href="https://www.aki.ee"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: "var(--color-accent)", textDecoration: "underline" }}
+                >
+                  www.aki.ee
+                </a>
+                ).
+              </li>
+            </ul>
+          </section>
+
           <section>
             <h2 style={{ fontSize: "1.15rem", marginBottom: "0.5rem" }}>
               Andmeallikad ja litsentsid

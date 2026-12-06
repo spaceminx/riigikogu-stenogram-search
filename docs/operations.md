@@ -2,9 +2,9 @@
 
 Production deployments run automatically on push to `master` (after CI succeeds) or via manual trigger (`workflow_dispatch`) through `.github/workflows/deploy.yml`.
 
-An automatic deploy checks out exactly the commit its CI run tested. If `master` has moved on by then, it deploys nothing and leaves it to the newer commit's CI run, so a commit whose CI is still running or has failed never reaches the server. A manual run deploys the current `origin/master`.
+An automatic deploy checks out exactly the commit its CI run tested. If `master` has moved on by then, it deploys nothing and leaves it to the newer commit's CI run, so a commit whose CI is still running or has failed never reaches the server. A manual run deploys the current `origin/master` only if that commit's push CI run succeeded (the `ci-gate` job; RV-63 of the 2026-12-05 audit).
 
-The deploy builds the new image (three attempts, a minute apart) before it replaces the running container. If the build fails, or a database sync holds the lock for more than 45 minutes, the old container keeps running and the checkout is reset to the commit it was built from, so the working directory never names code that is not running; the failed run is mailed by GitHub to the repository owner (RV-61 of the 2026-12-05 audit).
+The deploy builds the new image (three attempts, a minute apart) before it replaces the running container. It waits for a running database sync only after the build, right before the swap, so the new container does not migrate a database a sync started during the build holds; its health check then allows five minutes for a held-up migration to be retried (RV-62). If the build fails, or a database sync holds the lock for more than 45 minutes, the old container keeps running and the checkout is reset to the commit it was built from, so the working directory never names code that is not running; the failed run is mailed by GitHub to the repository owner (RV-61 of the 2026-12-05 audit).
 
 ## Deployment Configuration
 The self-hosted deployment runner requires the repository secret `DEPLOY_DIR` to be configured in GitHub:

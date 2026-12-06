@@ -1,8 +1,9 @@
 version: 2
 # Version updates wait until a release is 7 days old: newer releases are the riskiest (a
-# compromised or broken release is usually pulled within days), and the maintainer's machine
-# ignores packages younger than 7 days (uv exclude-newer), so a PR can then be tested locally.
-# Security updates are not delayed by the cooldown.
+# compromised or broken release is usually pulled within days). The same wait holds for pins
+# written by hand: `uv pip compile` takes no younger release ([tool.uv.pip] exclude-newer in
+# pyproject.toml) and CI fails on one (scripts/check_package_age.py). Security updates are not
+# delayed by the cooldown; such a release goes in package-age-allow.txt (RV-64).
 updates:
   - package-ecosystem: "npm"
     directory: "/src/frontend"
