@@ -98,7 +98,8 @@ def build_missing_terms(chunk_size: int = 5000, terms_batch_size: int = 50000) -
 
 
 def update_lemma_df(target_engine: Engine | None = None) -> float:
-    """Update lemmas.df with speech counts for each lemma using UPDATE FROM.
+    """Update lemmas.df with speech counts for each lemma using UPDATE FROM, and 0 for a lemma
+    in no speech.
 
     Returns:
         float: Elapsed time in seconds.
@@ -118,6 +119,18 @@ def update_lemma_df(target_engine: Engine | None = None) -> float:
                     GROUP BY lemma_id
                 ) AS counts
                 WHERE lemmas.id = counts.lemma_id;
+                """
+            )
+        )
+        # A lemma left in no speech (its only sitting was replaced) has none: the UPDATE above
+        # never reaches it, and /suggest kept offering it (RV-44 of the 2026-12-05 audit)
+        conn.execute(
+            text(
+                """
+                UPDATE lemmas
+                SET df = 0
+                WHERE (df IS NULL OR df != 0)
+                  AND NOT EXISTS (SELECT 1 FROM speech_terms WHERE lemma_id = lemmas.id);
                 """
             )
         )

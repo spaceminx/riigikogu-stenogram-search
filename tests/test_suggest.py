@@ -239,6 +239,13 @@ def test_update_lemma_df():
         # Check df updated
         session.refresh(lem)
         assert lem.df >= 4
+
+        # RV-44: its only sitting replaced, the lemma is in no speech and has no df left
+        session.query(SpeechTerm).filter_by(lemma_id=lem_id).delete()
+        session.commit()
+        update_lemma_df()
+        session.refresh(lem)
+        assert lem.df == 0
     finally:
         session.close()
 
