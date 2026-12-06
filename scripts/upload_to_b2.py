@@ -76,6 +76,7 @@ def upload_to_b2(
             "backfill_state.json",
             ".b2_etags.json",
             "integrity_report.json",
+            ".integrity_verified.json",
         } or base_name.startswith("backfill_"):
             continue
         if only_basenames is not None and base_name not in only_basenames:
@@ -92,6 +93,7 @@ def upload_to_b2(
                     "backfill_state.json",
                     ".b2_etags.json",
                     "integrity_report.json",
+                    ".integrity_verified.json",
                 } or base_name.startswith("backfill_"):
                     continue
                 if f.endswith(".jsonl") or f.endswith(".json"):

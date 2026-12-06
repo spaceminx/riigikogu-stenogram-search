@@ -2873,3 +2873,93 @@ def test_verify_pipeline_integrity_retries_after_429(tmp_path, monkeypatch):
     with pytest.raises(IntegrityUnverifiedError, match="HTTP 429 after 3 attempts"):
         verify_pipeline_integrity(days=7, fail_on_missing=True, sample_meeting_checks=0)
     assert sleeps == [15, 30]
+
+
+def _integrity_fixture(tmp_path, monkeypatch, counts, meeting_status=200, official=10):
+    """Local sittings yesterday and the day before with `counts` speeches; returns the list of
+    meeting codes asked from stenogrammid.riigikogu.ee, newest first."""
+    from datetime import datetime, timedelta
+
+    import requests
+
+    monkeypatch.setattr("scripts.verify_pipeline_integrity.OUTPUT_DIR_PROCESSED", str(tmp_path))
+    monkeypatch.setattr("scripts.verify_pipeline_integrity.time.sleep", lambda s: None)
+    days = [datetime.now() - timedelta(days=d) for d in (2, 1)]
+    codes = [f"{d.strftime('%Y%m%d')}1000" for d in days]
+    lines = []
+    for d, code, n in zip(days, codes, counts, strict=True):
+        for i in range(n):
+            lines.append(
+                {
+                    "source_file": f"{d.strftime('%Y-%m-%d')}_1000.api",
+                    "date": d.strftime("%Y-%m-%d"),
+                    "source_url": f"https://stenogrammid.riigikogu.ee/et/{code}",
+                    "text": f"kõne {i}",
+                }
+            )
+    by_year: dict[int, list] = {}
+    for line, d in [(x, datetime.strptime(x["date"], "%Y-%m-%d")) for x in lines]:
+        by_year.setdefault(d.year, []).append(line)
+    for year, rows in by_year.items():
+        (tmp_path / f"{year}.jsonl").write_text(
+            "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8"
+        )
+    asked = []
+
+    class Resp:
+        def __init__(self, url):
+            self.url = url
+            self.headers = {}
+            self.status_code = meeting_status if "api/meeting" in url else 200
+
+        def json(self):
+            if "api/meeting" in self.url:
+                speech = {"name": "K", "content": "x", "speechType": "SPEECH"}
+                return {"stenograph": {"agendaItems": [{"speeches": [speech] * official}]}}
+            return [
+                {"date": f"{d.strftime('%Y-%m-%d')}T10:00:00", "link": f"https://x/{code}"}
+                for d, code in zip(days, codes, strict=True)
+            ]
+
+    def get(url, *args, **kwargs):
+        if "api/meeting" in url:
+            asked.append(url.rsplit("/", 1)[-1])
+        return Resp(url)
+
+    monkeypatch.setattr(requests, "get", get)
+    return codes, asked
+
+
+def test_integrity_compares_every_sitting_whose_count_changed(tmp_path, monkeypatch):
+    """Not only the newest sitting: one never compared, or whose count changed, is (RV-08)."""
+    from scripts.verify_pipeline_integrity import verify_pipeline_integrity
+
+    (older, newer), asked = _integrity_fixture(tmp_path, monkeypatch, [10, 10])
+    assert verify_pipeline_integrity(days=7, sample_meeting_checks=1)
+    assert asked == [newer, older]  # first run: neither compared before
+
+    asked.clear()
+    assert verify_pipeline_integrity(days=7, sample_meeting_checks=1)
+    assert asked == [newer]  # the older one unchanged since compared
+
+    (older, newer), asked = _integrity_fixture(tmp_path, monkeypatch, [3, 10])
+    assert not verify_pipeline_integrity(days=7, sample_meeting_checks=1)
+    assert asked == [newer, older]
+    report = json.loads((tmp_path / "integrity_report.json").read_text(encoding="utf-8"))
+    assert [s["code"] for s in report["truncated_sessions"]] == [older]
+
+
+def test_integrity_count_that_cannot_be_fetched_is_unverified_not_fine(tmp_path, monkeypatch):
+    from scripts.verify_pipeline_integrity import (
+        IntegrityUnverifiedError,
+        verify_pipeline_integrity,
+    )
+
+    (older, newer), asked = _integrity_fixture(tmp_path, monkeypatch, [10, 10], meeting_status=429)
+    with pytest.raises(IntegrityUnverifiedError, match="could not be compared"):
+        verify_pipeline_integrity(days=7, sample_meeting_checks=1)
+    assert asked.count(newer) == 3  # retried
+    report = json.loads((tmp_path / "integrity_report.json").read_text(encoding="utf-8"))
+    assert {s["code"] for s in report["unverified_sessions"]} == {older, newer}
+    verified = json.loads((tmp_path / ".integrity_verified.json").read_text(encoding="utf-8"))
+    assert verified == {}  # compared again next run

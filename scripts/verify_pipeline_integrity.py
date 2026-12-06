@@ -2,8 +2,10 @@
 """Verify data pipeline integrity by cross-referencing processed JSONL sessions
 and speech counts directly against official Riigikogu API verbatims (no database required).
 
-Runs quickly in GitHub Actions or locally to guarantee no sessions are missing
-or truncated in the processed archive.
+Every official sitting of the period must be in the processed archive. Its speech count is
+compared with stenogrammid.riigikogu.ee for the newest sittings and for every sitting whose count
+changed since it was last checked (or that was never checked), kept in .integrity_verified.json;
+a sitting that could not be compared makes the result unverified, not fine.
 """
 
 import json
@@ -37,7 +39,18 @@ RETRY_BASE_WAIT_SECONDS = 15
 RETRY_MAX_WAIT_SECONDS = 120
 
 
-def get_with_retry(url: str, params: dict, attempts: int = RETRY_ATTEMPTS) -> requests.Response:
+# Speech counts already compared with stenogrammid.riigikogu.ee, by meeting code (in
+# OUTPUT_DIR_PROCESSED, never uploaded): a sitting is compared again only when its count changes
+VERIFIED_COUNTS_FILE = ".integrity_verified.json"
+
+
+def get_with_retry(
+    url: str,
+    params: dict,
+    attempts: int = RETRY_ATTEMPTS,
+    headers: dict | None = None,
+    timeout: tuple[int, int] = (5, 25),
+) -> requests.Response:
     """GET with retries on connection errors, HTTP 429 and 5xx.
 
     The check runs right after the fetchers, so the Riigikogu API often answers 429 at first.
@@ -46,7 +59,7 @@ def get_with_retry(url: str, params: dict, attempts: int = RETRY_ATTEMPTS) -> re
     name = url.rstrip("/").split("/")[-1]
     for attempt in range(1, attempts + 1):
         try:
-            resp = requests.get(url, params=params, timeout=(5, 25))
+            resp = requests.get(url, params=params, timeout=timeout, headers=headers)
         except Exception as e:
             if attempt == attempts:
                 raise IntegrityUnverifiedError(f"could not connect to Riigikogu API: {e}") from e
@@ -124,12 +137,40 @@ def load_local_sessions_from_jsonl(years: list[int]) -> dict[str, dict]:
     return sessions
 
 
+def _load_verified_counts(path: str) -> dict[str, int]:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {str(k): int(v) for k, v in data.items()} if isinstance(data, dict) else {}
+
+
+def _official_speech_count(rich_meeting: dict) -> int:
+    agendas = rich_meeting.get("stenograph", {}).get("agendaItems", [])
+    count = 0
+    for a in agendas:
+        for sp in a.get("speeches", []):
+            if (
+                sp.get("name")
+                and sp.get("content")
+                and sp.get("speechType") not in ["SESSION_END", "SESSION_START"]
+            ):
+                count += 1
+    return count
+
+
 def verify_pipeline_integrity(
     days: int = UNEDITED_REFETCH_DAYS,
     fail_on_missing: bool = True,
     sample_meeting_checks: int = 3,
 ) -> bool:
-    """Compare recent official Riigikogu verbatims against processed JSONL files."""
+    """Compare recent official Riigikogu verbatims against processed JSONL files.
+
+    sample_meeting_checks: the newest sittings whose speech count is always compared; sittings
+    whose count changed since last compared are compared too. 0 compares none.
+    Raises IntegrityUnverifiedError when a list or a count could not be fetched.
+    """
     end_dt = datetime.now()
     start_dt = end_dt - timedelta(days=days)
     start_str = start_dt.strftime("%Y-%m-%d")
@@ -184,63 +225,60 @@ def verify_pipeline_integrity(
             matched_session = code_to_session[meeting_code]
 
         if matched_session:
-            sp_count = matched_session["speech_count"]
-            if sp_count == 0:
-                truncated_sessions.append(
-                    (meeting_code or title, v_date, "Empty session (0 speeches)")
-                )
-            else:
-                matched_sessions.append((meeting_code or title, v_date, sp_count))
+            matched_sessions.append(
+                (meeting_code or title, v_date, matched_session["speech_count"])
+            )
         else:
             missing_sessions.append((meeting_code or title, v_date, title))
 
-    # Optional sample check of speech count against rich meeting API (check newest sessions first)
-    if sample_meeting_checks > 0 and matched_sessions:
-        sample_targets = [m for m in reversed(matched_sessions) if str(m[0]).isdigit()][
-            :sample_meeting_checks
-        ]
-        for code, m_date, local_count in sample_targets:
-            try:
-                meeting_url = f"https://stenogrammid.riigikogu.ee/api/meeting/{code}"
-                m_resp = requests.get(
-                    meeting_url, timeout=(5, 15), headers={"User-Agent": "Mozilla/5.0"}
-                )
-                if m_resp.status_code == 200:
-                    rich_meeting = m_resp.json()
-                    agendas = rich_meeting.get("stenograph", {}).get("agendaItems", [])
-                    official_speeches = 0
-                    for a in agendas:
-                        for sp in a.get("speeches", []):
-                            content = sp.get("content") or ""
-                            sp_name = sp.get("name") or ""
-                            sp_type = sp.get("speechType")
-                            if (
-                                sp_name
-                                and content
-                                and sp_type not in ["SESSION_END", "SESSION_START"]
-                            ):
-                                official_speeches += 1
-
-                    if official_speeches > 5 and local_count < official_speeches * 0.8:
-                        truncated_sessions.append(
-                            (
-                                code,
-                                m_date,
-                                f"Truncated: local={local_count} vs official={official_speeches}",
-                            )
-                        )
-                    else:
-                        print(
-                            f"  Verified session {code} ({m_date}): {local_count} speeches (official: {official_speeches})"
-                        )
-                time.sleep(0.5)
-            except Exception as e:
-                print(f"  Notice: Sample check skipped for {code}: {e}")
+    # Speech counts against the rich meeting API: the newest sittings, and every sitting whose
+    # count changed since it was last compared (or never was), so a sitting cut short on any day
+    # of the period is caught, not only among the newest
+    verified_path = os.path.join(OUTPUT_DIR_PROCESSED, VERIFIED_COUNTS_FILE)
+    verified = _load_verified_counts(verified_path)
+    unverified_sessions = []
+    numbered = [m for m in reversed(matched_sessions) if str(m[0]).isdigit()]
+    if sample_meeting_checks > 0:
+        newest = {m[0] for m in numbered[:sample_meeting_checks]}
+        sample_targets = [m for m in numbered if m[0] in newest or verified.get(m[0]) != m[2]]
+    else:
+        sample_targets = []
+    for code, m_date, local_count in sample_targets:
+        meeting_url = f"https://stenogrammid.riigikogu.ee/api/meeting/{code}"
+        try:
+            m_resp = get_with_retry(
+                meeting_url, params={}, headers={"User-Agent": "Mozilla/5.0"}, timeout=(5, 15)
+            )
+            official_speeches = _official_speech_count(m_resp.json())
+        except (IntegrityUnverifiedError, ValueError, AttributeError) as e:
+            unverified_sessions.append((code, m_date, str(e)))
+            print(f"  Warning: Could not compare speech count of {code} ({m_date}): {e}")
+            continue
+        if official_speeches > 5 and local_count < official_speeches * 0.8:
+            truncated_sessions.append(
+                (code, m_date, f"Truncated: local={local_count} vs official={official_speeches}")
+            )
+        else:
+            verified[code] = local_count
+            print(
+                f"  Verified session {code} ({m_date}): {local_count} speeches "
+                f"(official: {official_speeches})"
+            )
+        time.sleep(0.5)
+    # Kept for the sittings still in the period
+    in_period = {m[0] for m in numbered}
+    verified = {code: n for code, n in verified.items() if code in in_period}
+    try:
+        with open(verified_path, "w", encoding="utf-8") as f:
+            json.dump(verified, f, indent=2, sort_keys=True)
+    except OSError as e:
+        print(f"Warning: Could not write {verified_path}: {e}")
 
     print(f"\nVerification Results (last {days} days):")
     print(f"  Matched sessions in archive: {len(matched_sessions)}")
     print(f"  Missing sessions:            {len(missing_sessions)}")
-    print(f"  Truncated/empty sessions:    {len(truncated_sessions)}")
+    print(f"  Truncated sessions:          {len(truncated_sessions)}")
+    print(f"  Speech counts not compared:  {len(unverified_sessions)}")
 
     is_ok = True
     if missing_sessions:
@@ -251,7 +289,7 @@ def verify_pipeline_integrity(
 
     if truncated_sessions:
         is_ok = False
-        print("\nAlert: The following sessions appear truncated or empty:")
+        print("\nAlert: The following sessions appear truncated:")
         for code, dt, reason in truncated_sessions:
             print(f"  - [{dt}] Code: {code} | Reason: {reason}")
 
@@ -270,6 +308,9 @@ def verify_pipeline_integrity(
             {"code": code, "date": dt, "reason": reason} for code, dt, reason in truncated_sessions
         ],
         "blocked_files": sorted(list(blocked_files)),
+        "unverified_sessions": [
+            {"code": code, "date": dt, "reason": reason} for code, dt, reason in unverified_sessions
+        ],
     }
 
     report_path = os.path.join(OUTPUT_DIR_PROCESSED, "integrity_report.json")
@@ -282,6 +323,10 @@ def verify_pipeline_integrity(
 
     if not is_ok and fail_on_missing:
         return False
+
+    if unverified_sessions:
+        codes = ", ".join(code for code, _dt, _reason in unverified_sessions)
+        raise IntegrityUnverifiedError(f"speech counts could not be compared for {codes}")
 
     return True
 
