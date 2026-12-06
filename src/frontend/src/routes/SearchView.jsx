@@ -17,6 +17,7 @@ import ActivityChart from "../components/ActivityChart";
 import SpeakersPanel from "../components/SpeakersPanel";
 import ContextModal from "../components/ContextModal";
 import SpeechesHeader from "../components/SpeechesHeader";
+import { useClampPage } from "../lib/useClampPage";
 import Pagination from "../components/Pagination";
 import { usePageMeta } from "../lib/usePageMeta";
 import { currentMembershipId } from "../lib/calendarUtils";
@@ -47,7 +48,8 @@ export function SearchView({
   const sortParam = searchParams.get("sort") || "date_desc";
   const intervalParam = searchParams.get("interval") || "monthly";
   const scaleParam = parseScaleParam(searchParams.get("scale"));
-  const pageParam = parseInt(searchParams.get("page") || "1", 10) || 1;
+  // A page below one would ask the API for a negative offset (RV-54)
+  const pageParam = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
   const excludeChairParam =
     searchParams.get("exclude_chair") === "true" || searchParams.get("exclude_chair") === "1";
   const speechCategoryParam = searchParams.get("speech_category") || "";
@@ -434,6 +436,13 @@ export function SearchView({
   const currentSpeakers = hasSearchQuery && !speakersLoading ? speakers : [];
 
   const totalPages = Math.max(1, Math.ceil(currentTotalCount / PAGE_SIZE));
+  // A page past the end (a stale or hand-edited link) moves to the last page, as on the votings
+  // and drafts lists, once the count of this search is known (RV-54)
+  useClampPage(
+    "page",
+    pageParam,
+    hasSearchQuery && !searching && !error && currentTotalCount > 0 ? totalPages : null
+  );
 
   return (
     <div style={{ marginTop: "0.5rem" }}>
@@ -486,7 +495,7 @@ export function SearchView({
       </SearchQueryInput>
 
       {bannerError && (
-        <div className="error-banner">
+        <div className="error-banner" role="alert">
           <div className="error-content">
             <span className="error-icon">!</span>
             <span>{bannerError}</span>
@@ -532,6 +541,7 @@ export function SearchView({
       <div className="glass-panel">
         <SpeechesHeader
           totalCount={currentTotalCount}
+          failed={Boolean(error)}
           sortParam={sortParam}
           onSortChange={handleSortChange}
         />

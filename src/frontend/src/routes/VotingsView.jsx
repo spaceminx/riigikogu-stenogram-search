@@ -141,7 +141,7 @@ export function VotingsView({ plenaryDates = [], memberships = [] }) {
         <h2 className="votings-heading">
           Hääletused
           <span className="results-live" aria-live="polite">
-            {!isLoading && (
+            {!isLoading && !error && (
               <span className="results-badge">
                 {total.toLocaleString("et-EE")} {total === 1 ? "tulemus" : "tulemust"}
               </span>
@@ -157,7 +157,7 @@ export function VotingsView({ plenaryDates = [], memberships = [] }) {
       )}
 
       {error && (
-        <div className="error-banner">
+        <div className="error-banner" role="alert">
           <div className="error-content">
             <span className="error-icon">!</span>
             <span>{error?.message || "Hääletuste laadimine ebaõnnestus."}</span>

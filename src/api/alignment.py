@@ -13,6 +13,7 @@ from sqlalchemy.orm import aliased
 
 from src.api.factions import effective_faction_expression
 from src.api.lru import LRUDict
+from src.api.percent import percent
 from src.api.roles import NO_FACTION
 from src.api.votings import format_session_source_file, is_technical_voting_clause
 from src.load.data_version import data_version
@@ -37,7 +38,7 @@ def _summarize_items(items: list[dict]) -> dict:
     same = sum(1 for it in items if it["result_type"] == "same")
     diff = sum(1 for it in items if it["result_type"] == "different")
     tot = same + diff
-    share_same = round((same / tot) * 100.0, 1) if tot > 0 else None
+    share_same = percent(same, tot) if tot > 0 else None
     excluded = {
         "absent": sum(1 for it in items if it["result_type"] == "absent"),
         "split": sum(1 for it in items if it["result_type"] == "split"),

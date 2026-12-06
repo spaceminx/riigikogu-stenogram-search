@@ -186,7 +186,7 @@ export function SessionView() {
       )}
 
       {error && (
-        <div className="error-banner">
+        <div className="error-banner" role="alert">
           <div className="error-content">
             <span className="error-icon">!</span>
             <span>{error?.message || "Istungi stenogrammi laadimine ebaõnnestus."}</span>

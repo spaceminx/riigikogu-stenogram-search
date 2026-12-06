@@ -13,6 +13,7 @@ import {
 import useSWR from "swr";
 import { fetchMemberships, fetchSystemStatus, recordPageHit } from "./lib/api";
 import { archiveStartYear, visibleMemberships } from "./lib/calendarUtils";
+import { pageHitFor } from "./lib/pageHits";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -79,19 +80,18 @@ function PageTitlebar({ memberships = [] }) {
   const location = useLocation();
   const pathname = location.pathname;
 
+  // One view per path: filters and pages in the query string are not new views (RV-52)
+  const lastHitPath = useRef(null);
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    // Blocked site storage throws (or localStorage is null): the page must still render (RV-16)
+    let storage = null;
     try {
-      if (params.get("ignore_hits") === "1") {
-        localStorage.setItem("rv_ignore_hits", "1");
-      }
-      if (localStorage.getItem("rv_ignore_hits")) return;
+      storage = window.localStorage;
     } catch {
-      // count the view; the opt-out cannot be kept without storage
+      // blocked site storage: count the view without the opt-out (RV-16)
     }
-    const source = params.get("utm_source") || "";
-    recordPageHit(pathname, source);
+    const hit = pageHitFor(lastHitPath.current, pathname, location.search, storage);
+    lastHitPath.current = pathname;
+    if (hit) recordPageHit(hit.path, hit.source);
   }, [pathname, location.search]);
 
   let title = "Kõnede analüüs";

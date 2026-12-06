@@ -4,6 +4,7 @@ from sqlalchemy import and_, case, func
 
 from src.api.factions import effective_faction_expression
 from src.api.lru import LRUDict
+from src.api.percent import percent
 from src.api.roles import canonical_faction_expression, faction_names, role_condition
 from src.load.data_version import data_version
 from src.load.models import Vote, Voting
@@ -200,7 +201,7 @@ def _compute_member_vote_participation(
         v = int(voted) if voted else 0
         nv = int(not_voted) if not_voted else 0
         ab = int(absent) if absent else 0
-        pct = round((v / tot) * 100.0, 1) if tot > 0 else None
+        pct = percent(v, tot) if tot > 0 else None
         stats[member_uuid] = {
             "voted": v,
             "not_voted": nv,
@@ -280,7 +281,7 @@ def _compute_faction_vote_participation(
         v = int(voted) if voted else 0
         nv = int(not_voted) if not_voted else 0
         ab = int(absent) if absent else 0
-        pct = round((v / tot) * 100.0, 1) if tot > 0 else None
+        pct = percent(v, tot) if tot > 0 else None
         stats[faction] = {
             "voted": v,
             "not_voted": nv,

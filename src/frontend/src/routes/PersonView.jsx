@@ -576,7 +576,7 @@ export function PersonView({ theme = "light", onOpenMethodology }) {
         </div>
 
         {statsError && (
-          <div className="error-banner" style={{ marginBottom: "1rem" }}>
+          <div className="error-banner" role="alert" style={{ marginBottom: "1rem" }}>
             <div className="error-content">
               <span className="error-icon">!</span>
               <span>Statistika laadimine ebaõnnestus: {statsError.message}</span>
@@ -634,11 +634,19 @@ export function PersonView({ theme = "light", onOpenMethodology }) {
             <span className="person-metric-label">Registreerus kohalolekukontrollis</span>
             <strong className="person-metric-value">{formattedAttendance}</strong>
             <span className="person-metric-desc">
-              {attendanceError
-                ? "Kohaloleku andmed puuduvad"
-                : attendance?.total_sessions > 0
-                  ? `${attendance.present_sessions} / ${attendance.total_sessions} kontrollist`
-                  : "Kohalolekukontrollid puuduvad"}
+              {attendanceError ? (
+                "Kohaloleku andmed puuduvad"
+              ) : attendance?.total_sessions > 0 ? (
+                <>
+                  {`${attendance.present_sessions} / ${attendance.total_sessions} kontrollist`}
+                  {/* The methodology marks a percentage of few cases here too (RV-56) */}
+                  {isFewChecks(attendance.total_sessions) && (
+                    <span className="att-sample-note">vähe andmeid</span>
+                  )}
+                </>
+              ) : (
+                "Kohalolekukontrollid puuduvad"
+              )}
             </span>
           </div>
 
@@ -650,7 +658,12 @@ export function PersonView({ theme = "light", onOpenMethodology }) {
                 "Hääletuste andmed puuduvad"
               ) : attendance?.votes?.total > 0 ? (
                 <>
-                  <span>{`${attendance.votes.voted} / ${attendance.votes.total} hääletusest`}</span>
+                  <span>
+                    {`${attendance.votes.voted} / ${attendance.votes.total} hääletusest`}
+                    {isFewVotes(attendance.votes.total) && (
+                      <span className="att-sample-note">vähe andmeid</span>
+                    )}
+                  </span>
                   <span className="person-metric-subline">
                     {formatVoteSplit(
                       attendance.votes.not_voted,
@@ -950,9 +963,16 @@ export function PersonView({ theme = "light", onOpenMethodology }) {
                       <td className="person-stats-col-num">{memStats?.director ?? 0}</td>
                     )}
                     <td className="person-stats-col-num">
-                      {memAtt && memAtt.total_sessions > 0
-                        ? `${formatPercent(memAtt.attendance_percentage)} (${memAtt.present_sessions}/${memAtt.total_sessions})`
-                        : "—"}
+                      {memAtt && memAtt.total_sessions > 0 ? (
+                        <>
+                          {`${formatPercent(memAtt.attendance_percentage)} (${memAtt.present_sessions}/${memAtt.total_sessions})`}
+                          {isFewChecks(memAtt.total_sessions) && (
+                            <span className="att-sample-note">vähe andmeid</span>
+                          )}
+                        </>
+                      ) : (
+                        "—"
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -1188,7 +1208,7 @@ export function PersonView({ theme = "light", onOpenMethodology }) {
         )}
 
         {contextError && (
-          <div className="error-banner" style={{ marginBottom: "1rem" }}>
+          <div className="error-banner" role="alert" style={{ marginBottom: "1rem" }}>
             <div className="error-content">
               <span className="error-icon">!</span>
               <span>{contextError}</span>

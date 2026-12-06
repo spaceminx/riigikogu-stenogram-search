@@ -2,6 +2,8 @@
  * Format percentage with Estonian decimal comma.
  * - Integer percentages: 100 -> "100%", 0 -> "0%"
  * - Decimals: 61.9 -> "61,9%", 83.1 -> "83,1%"
+ * - Near the ends but not on them: 99.96 -> ">99,9%", 0.04 -> "<0,1%", so one vote missed in
+ *   2500 does not read as a full 100% (RV-55 of the 2026-12-05 audit)
  * - Null / undefined / invalid: "–" (en-dash)
  *
  * @param {number|string|null|undefined} value
@@ -13,17 +15,13 @@ export function formatPercent(value, decimals = 1) {
     return "–";
   }
   const num = Number(value);
-  if (decimals === 0) {
-    return `${Math.round(num)}%`;
-  }
-  const formatted = num.toFixed(decimals).replace(".", ",");
-  if (formatted === "100," + "0".repeat(decimals) || num >= 100) {
-    return "100%";
-  }
-  if (formatted === "0," + "0".repeat(decimals) || num <= 0) {
-    return "0%";
-  }
-  return `${formatted}%`;
+  if (num >= 100) return "100%";
+  if (num <= 0) return "0%";
+  const step = 10 ** -decimals;
+  const show = (n) => n.toFixed(decimals).replace(".", ",");
+  if (Number(num.toFixed(decimals)) >= 100) return `>${show(100 - step)}%`;
+  if (Number(num.toFixed(decimals)) <= 0) return `<${show(step)}%`;
+  return `${show(num)}%`;
 }
 
 /**

@@ -225,7 +225,7 @@ export function MembersView({ memberships = [], membershipsLoading = false }) {
       </div>
 
       {error && (
-        <div className="error-banner" style={{ margin: "1rem 0" }}>
+        <div className="error-banner" role="alert" style={{ margin: "1rem 0" }}>
           <div className="error-content">
             <span className="error-icon">!</span>
             <span>{error?.message || "Saadikute andmete laadimine ebaõnnestus."}</span>

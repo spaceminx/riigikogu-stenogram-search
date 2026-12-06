@@ -118,3 +118,19 @@ describe("activityUtils", () => {
     });
   });
 });
+
+describe("share of a rare word (RV-55)", () => {
+  it("is not 0% in the tooltip and the axis gets more decimals", async () => {
+    const { formatActivityTooltip, shareAxisDecimals, formatActivityShare } =
+      await import("../src/lib/activityUtils.js");
+    assert.equal(
+      formatActivityTooltip({ count: 1, total: 3000, share: 1 / 3000 }, "share"),
+      "1 sõnavõttu 3000-st (<0,1%)"
+    );
+    const rare = [{ share: 0.0004 }, { share: 0.0002 }, { share: null }];
+    assert.equal(shareAxisDecimals(rare), 2);
+    assert.equal(formatActivityShare(0.0002, 2), "0,02%");
+    assert.equal(shareAxisDecimals([{ share: 0.2 }]), 1);
+    assert.equal(shareAxisDecimals([]), 1);
+  });
+});

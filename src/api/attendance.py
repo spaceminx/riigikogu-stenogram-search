@@ -6,6 +6,7 @@ from sqlalchemy import case, func
 
 from config import MEMBERSHIP_DATES, OUTPUT_DIR_PROCESSED, latest_membership
 from src.api.factions import effective_faction_expression
+from src.api.percent import percent
 from src.api.roles import (
     NO_FACTION,
     canonical_faction,
@@ -206,7 +207,7 @@ def get_attendance_stats(
             present_val = int(present) if present else 0
             total_val = int(total)
 
-            percentage = round((present_val / total_val) * 100, 1)
+            percentage = percent(present_val, total_val)
             default_fac = NO_FACTION if active_only else "Fraktsioonita"
             member_faction = faction or faction_map.get(m_key, default_fac)
 
@@ -265,7 +266,7 @@ def _compute_person_attendance_data(
     total_sessions = int(overall_row[0]) if overall_row and overall_row[0] else 0
     present_sessions = int(overall_row[1]) if overall_row and overall_row[1] else 0
     absent_sessions = total_sessions - present_sessions
-    percentage = round((present_sessions / total_sessions) * 100, 1) if total_sessions > 0 else 0.0
+    percentage = percent(present_sessions, total_sessions) if total_sessions > 0 else 0.0
 
     overall_votes = get_member_vote_participation(session, membership="all", role=target_role).get(
         person_uuid,
@@ -303,7 +304,7 @@ def _compute_person_attendance_data(
         if m_total > 0 or m_votes["total"] > 0:
             m_present = int(mem_row[1]) if mem_row and mem_row[1] else 0
             m_absent = m_total - m_present
-            m_pct = round((m_present / m_total) * 100, 1) if m_total > 0 else 0.0
+            m_pct = percent(m_present, m_total) if m_total > 0 else 0.0
             by_membership.append(
                 {
                     "membership": str(mem_id),
@@ -336,7 +337,7 @@ def get_person_attendance(
     - total_sessions: count of attendance checks (Attendance.id)
     - present_sessions: count of Attendance.status == 'KOHAL'
     - absent_sessions: total_sessions - present_sessions
-    - attendance_percentage: round((present_sessions / total_sessions) * 100, 1)
+    - attendance_percentage: percent(present_sessions, total_sessions), see src.api.percent
     """
     session = SessionLocal()
     try:
@@ -504,7 +505,7 @@ def get_faction_attendance_stats(
                     totals = faction_totals.get(fac_name, {"total": 0, "present": 0})
                     total_val = totals["total"]
                     present_val = totals["present"]
-                    percentage = round((present_val / total_val) * 100, 1) if total_val > 0 else 0.0
+                    percentage = percent(present_val, total_val) if total_val > 0 else 0.0
 
                     f_votes = active_faction_votes.get(
                         fac_name, {"voted": 0, "not_voted": 0, "absent": 0, "total": 0}
@@ -513,7 +514,7 @@ def get_faction_attendance_stats(
                     v_voted = f_votes["voted"]
                     v_nv = f_votes["not_voted"]
                     v_ab = f_votes["absent"]
-                    v_pct = round((v_voted / v_tot) * 100.0, 1) if v_tot > 0 else None
+                    v_pct = percent(v_voted, v_tot) if v_tot > 0 else None
 
                     stats.append(
                         {
@@ -583,7 +584,7 @@ def get_faction_attendance_stats(
                     totals = faction_totals_fallback.get(fac_name, {"total": 0, "present": 0})
                     total_val = totals["total"]
                     present_val = totals["present"]
-                    percentage = round((present_val / total_val) * 100, 1) if total_val > 0 else 0.0
+                    percentage = percent(present_val, total_val) if total_val > 0 else 0.0
                     stats.append(
                         {
                             "faction": fac_name,
@@ -642,7 +643,7 @@ def get_faction_attendance_stats(
             present_val = int(present) if present else 0
             total_val = int(total)
 
-            percentage = round((present_val / total_val) * 100, 1)
+            percentage = percent(present_val, total_val)
             fv = faction_votes.get(
                 fac_name,
                 {"voted": 0, "not_voted": 0, "absent": 0, "total": 0, "voted_pct": None},
