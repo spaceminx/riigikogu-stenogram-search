@@ -126,3 +126,5 @@ riigikogu-stenogram-search/
 ## License
 
 The code is available under the [MIT License](LICENSE). The data and the screenshots in `docs/images/` are under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), source: Riigikogu.
+
+The name "Riigivaade" and its mark (the icons and images in `src/frontend/public/`: `mark.png`, `favicon.ico`, `apple-touch-icon.png`, `og-image.png`) are not under the MIT or the CC licence. A copy or fork of the code must use a name and mark of its own and must not present itself as Riigivaade.

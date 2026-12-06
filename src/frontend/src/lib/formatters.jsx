@@ -1,5 +1,8 @@
 import React from "react";
 import { MONTHS } from "./calendarUtils";
+import { formatFactionName } from "./factionNames.js";
+
+export { formatFactionName };
 
 export const SHORT_MONTHS = [
   "jaan",
@@ -156,36 +159,6 @@ export function formatDateTime(dateStr, timeStr) {
     }
   }
   return `${formattedDate}${formattedTime}`.trim();
-}
-
-export function formatFactionName(name) {
-  if (!name) return "";
-  const nameMap = {
-    "Eesti Reformierakonna fraktsioon": "Reformierakond",
-    "Eesti Keskerakonna fraktsioon": "Keskerakond",
-    "Eesti Konservatiivse Rahvaerakonna fraktsioon": "EKRE",
-    "Eesti 200 fraktsioon": "Eesti 200",
-    "Isamaa fraktsioon": "Isamaa",
-    // Went on as the Isamaa faction from 2018-07-31, so both are shown as one faction
-    "Isamaa ja Res Publica Liidu fraktsioon": "Isamaa",
-    "Eesti Vabaerakonna fraktsioon": "Vabaerakond",
-    "Sotsiaaldemokraatliku Erakonna fraktsioon": "Sotsiaaldemokraadid",
-    "Fraktsiooni mittekuuluvad Riigikogu liikmed": "Fraktsiooni mittekuuluvad",
-  };
-  if (nameMap[name]) return nameMap[name];
-
-  const clean = name.replace(/ fraktsioon$/i, "").replace(/ fraktsiooni$/i, "");
-  const fallbackMap = {
-    "Eesti Reformierakonna": "Reformierakond",
-    "Eesti Reformierakond": "Reformierakond",
-    "Eesti Keskerakonna": "Keskerakond",
-    "Eesti Keskerakond": "Keskerakond",
-    "Eesti Konservatiivse Rahvaerakonna": "EKRE",
-    "Eesti Konservatiivne Rahvaerakond": "EKRE",
-    "Sotsiaaldemokraatliku Erakonna": "Sotsiaaldemokraadid",
-    "Sotsiaaldemokraatlik Erakond": "Sotsiaaldemokraadid",
-  };
-  return fallbackMap[clean] || clean;
 }
 
 // Soft hyphens at the compound boundary, so a narrow cell can break a long one-word name

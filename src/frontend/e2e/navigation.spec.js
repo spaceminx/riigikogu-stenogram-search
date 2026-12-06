@@ -67,4 +67,22 @@ test.describe("Client-side navigation", () => {
     await expect(errorAlert).toHaveCount(0);
     mock.verifyNoErrors();
   });
+
+  // Old single-page links still open the right page (RV-94 of the 2026-12-05 audit); the cases
+  // are in test/legacyRedirect.test.js, this checks the browser really goes there
+  test("an old ?view= search link opens the search on every membership", async ({ page }) => {
+    const mock = await setupApiMock(page);
+
+    await page.goto("/?view=speeches&q=eelarve");
+    await expect(page).toHaveURL(/\/otsing\?/);
+    const params = new URL(page.url()).searchParams;
+    expect(params.get("q")).toBe("eelarve");
+    expect(params.get("membership")).toBe("all");
+    expect(params.has("view")).toBe(false);
+
+    await page.goto("/?view=attendance");
+    await expect(page).toHaveURL(/\/kohalolek$/);
+
+    mock.verifyNoErrors();
+  });
 });

@@ -8,11 +8,11 @@ import {
   useNavigate,
   useNavigationType,
   useParams,
-  useSearchParams,
 } from "react-router-dom";
 import useSWR from "swr";
 import { fetchMemberships, fetchSystemStatus, recordPageHit } from "./lib/api";
 import { archiveStartYear, visibleMemberships } from "./lib/calendarUtils";
+import { legacyRedirect } from "./lib/legacyRedirect";
 import { pageHitFor } from "./lib/pageHits";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
@@ -36,38 +36,13 @@ const DraftView = lazy(() => import("./routes/DraftView"));
 const NotFoundView = lazy(() => import("./routes/NotFoundView"));
 
 function LegacyRedirectHandler() {
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
 
   useEffect(() => {
-    if (location.pathname !== "/") return;
-    const view = searchParams.get("view");
-    if (!view) return;
-
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.delete("view");
-    const q = searchParams.get("q");
-    const startDate = searchParams.get("start_date");
-    const endDate = searchParams.get("end_date");
-
-    if (view === "speeches") {
-      if (startDate && startDate === endDate && !q) {
-        navigate(`/istung/${startDate}`, { replace: true });
-      } else {
-        // Old links searched every membership; the search now opens on the current one
-        if (!nextParams.has("membership")) nextParams.set("membership", "all");
-        const qs = nextParams.toString();
-        navigate(`/otsing${qs ? `?${qs}` : ""}`, { replace: true });
-      }
-    } else if (view === "attendance") {
-      const qs = nextParams.toString();
-      navigate(`/kohalolek${qs ? `?${qs}` : ""}`, { replace: true });
-    } else if (view === "dashboard") {
-      const qs = nextParams.toString();
-      navigate(`/${qs ? `?${qs}` : ""}`, { replace: true });
-    }
-  }, [location.pathname, searchParams, navigate]);
+    const target = legacyRedirect(location.pathname, location.search);
+    if (target) navigate(target, { replace: true });
+  }, [location.pathname, location.search, navigate]);
 
   return null;
 }

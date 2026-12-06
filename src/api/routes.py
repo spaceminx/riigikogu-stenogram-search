@@ -40,7 +40,7 @@ from src.api.drafts import (
     status_group,
 )
 from src.api.factions import get_factions_overview
-from src.api.roles import load_governments
+from src.api.roles import NO_FACTION, load_governments
 from src.api.search import (
     SPEECH_TYPE_CATEGORIES,
     LemmatizerUnavailableError,
@@ -1727,7 +1727,10 @@ def get_voting_detail(voting_uuid: str):
                     majority_pos = "EI_HAALETANUD"
             fac_entry["majority_position"] = majority_pos
 
-        sorted_factions = sorted(faction_map.values(), key=lambda f: (-f["total"], f["faction"]))
+        # Alphabetical, no faction last (RV-93 of the 2026-12-05 audit)
+        sorted_factions = sorted(
+            faction_map.values(), key=lambda f: (f["faction"] == NO_FACTION, f["faction"])
+        )
 
         cf = format_session_source_file(voting.sitting_date, voting.sitting_datetime)
         session_source_file = None

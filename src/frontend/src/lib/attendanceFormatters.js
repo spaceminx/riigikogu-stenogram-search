@@ -1,3 +1,5 @@
+import { compareFactionNames, isNoFaction } from "./factionNames.js";
+
 /**
  * Format percentage with Estonian decimal comma.
  * - Integer percentages: 100 -> "100%", 0 -> "0%"
@@ -130,6 +132,13 @@ export function sortAttendanceItems(items, sortConfig) {
     if (valA == null && valB == null) return 0;
     if (valA == null) return 1;
     if (valB == null) return -1;
+
+    // Factions in the site's one order (RV-93): by shown name, no faction last
+    if (key === "faction" && typeof valA === "string" && typeof valB === "string") {
+      if (isNoFaction(valA) !== isNoFaction(valB)) return isNoFaction(valA) ? 1 : -1; // either way
+      const cmp = compareFactionNames(valA, valB);
+      return sortConfig.direction === "ascending" ? cmp : -cmp;
+    }
 
     // String sorting with locale collation
     if (typeof valA === "string" && typeof valB === "string") {
