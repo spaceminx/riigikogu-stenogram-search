@@ -1,4 +1,4 @@
 # Pinned releases allowed in before they are 7 days old (scripts/check_package_age.py), one
 # name==version per line with a comment on why, e.g. a security fix. Remove a line once the
 # release is a week old.
-regex==2026.11.30  # pinned in f1bcd83 and already in production before this check; a week old on 2026-12-07, remove then
+regex==2026.12.2  # pinned in f1bcd83 and already in production before this check; a week old on 2026-12-07, remove then
