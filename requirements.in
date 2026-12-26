@@ -1,10 +1,10 @@
 # Direct runtime dependencies. requirements.txt is the generated lock; see docs/development.md "Updating Python Dependencies".
-fastapi>=0.165.2
+fastapi>=0.168.3
 pydantic>=2.14.4
 requests>=2.34.2
 sqlalchemy>=2.1.10
 estnltk>=1.7.5
-boto3>=1.44.19
-uvicorn>=0.55.0
+boto3>=1.45.5
+uvicorn>=0.58.0
 python-dotenv>=1.2.4
-tqdm>=4.70.1
+tqdm>=4.70.2
