@@ -12,6 +12,12 @@
 
 Each screenshot opens the same page on the live site. The screenshots show data of the Riigikogu ([api.riigikogu.ee](https://api.riigikogu.ee), CC BY-SA 3.0) and are shared under the same licence; member photos are left out, because the Riigikogu photo terms do not allow passing on copies.
 
+### Dashboard
+
+[![Dashboard with archive summary, search filters, monthly speech activity and top speakers](docs/images/dashboard.webp)](https://www.riigivaade.me/)
+
+Archive totals, quick search filters, example topics, speeches per month, the latest sittings, the most active speakers and a calendar for opening any sitting.
+
 ### Speech search
 
 [![Speech search for "eelarve" with the timeline and the top speakers](docs/images/search.webp)](https://www.riigivaade.me/otsing?q=eelarve)
@@ -44,9 +50,13 @@ Every plenary vote, searchable by title or bill and filterable by date and type.
 
 ### Bills
 
+[![Bills list with membership, status, type and committee filters](docs/images/bills.webp)](https://www.riigivaade.me/eelnoud)
+
+Every bill of the XIII, XIV and XV Riigikogu (`/eelnoud`), searchable by title or number (e.g. 919 SE) and filterable by membership, stage of proceedings, type and leading committee.
+
 [![The readings of the Plant Protection Act amendment](docs/images/bill.webp)](https://www.riigivaade.me/eelnou/1fdf1be7-b35c-44bf-9ed8-ab5d309838fd)
 
-Every bill of the XIII, XIV and XV Riigikogu (`/eelnoud`), searchable by title or number (e.g. 919 SE) and filterable by membership, stage of proceedings, type and leading committee. A bill's page has its type, stage and leading committee, and its readings and debates with their votes and speeches.
+A bill's page has its type, stage and leading committee, and its readings and debates with their votes and speeches.
 
 ### Factions
 
@@ -56,7 +66,6 @@ The members of each faction per membership, the seats in the coalition and in op
 
 ### Also
 
-- **Dashboard** (`/`): example topics, speeches per month, the latest sittings, the most active speakers and a calendar for opening any sitting.
 - **Data and privacy** (`/andmed`): who runs the site, what is collected about visitors and on what grounds, and the open data downloads; its impartiality part links to the methodology, which is available from every page.
 
 The data is also published as a monthly open data release on [GitHub Releases](https://github.com/spaceminx/riigikogu-stenogram-search/releases) (see [docs/open-data.md](docs/open-data.md)). The screenshots are made with `node scripts/capture_readme_screenshots.mjs`.
@@ -99,7 +108,7 @@ The data is also published as a monthly open data release on [GitHub Releases](h
 
 ```text
 riigikogu-stenogram-search/
-├── .github/            # CI, deploy, live API check and fallback pipeline workflows; Dependabot
+├── .github/            # CI, deploy, live API check, uptime and fallback pipeline workflows; Dependabot
 ├── docs/               # Development, operations, data maintenance, open data and API docs; README screenshots
 ├── scripts/            # Data pipeline, fetchers, B2 sync, repairs, releases, backup
 ├── src/

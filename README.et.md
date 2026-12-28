@@ -12,6 +12,12 @@
 
 Iga pilt avab sama lehe päris saidil. Piltidel on Riigikogu andmed ([api.riigikogu.ee](https://api.riigikogu.ee), CC BY-SA 3.0) ja pildid on sama litsentsi all; saadikute fotosid piltidel pole, sest Riigikogu fotode kasutustingimused ei luba koopiaid edasi anda.
 
+### Avaleht
+
+[![Avaleht arhiivi kokkuvõtte, otsingufiltrite, kuiste sõnavõttude graafiku ja aktiivseimate kõnelejatega](docs/images/dashboard.webp)](https://www.riigivaade.me/)
+
+Arhiivi koondarvud, otsingufiltrid, näiteteemad, sõnavõtud kuude kaupa, viimased istungid, kõige aktiivsemad kõnelejad ja kalender, kust saab avada mis tahes istungi.
+
 ### Kõneotsing
 
 [![Kõneotsing sõnale „eelarve“ koos ajajoone ja kõnelejatega](docs/images/search.webp)](https://www.riigivaade.me/otsing?q=eelarve)
@@ -44,9 +50,13 @@ Kõik täiskogu hääletused, otsitavad pealkirja või eelnõu järgi ja filtree
 
 ### Eelnõud
 
+[![Eelnõude nimekiri koosseisu, seisu, liigi ja juhtivkomisjoni filtritega](docs/images/bills.webp)](https://www.riigivaade.me/eelnoud)
+
+XIII, XIV ja XV koosseisu kõik eelnõud (`/eelnoud`), otsitavad pealkirja või numbri järgi (nt 919 SE) ja filtreeritavad koosseisu, menetluse seisu, liigi ja juhtivkomisjoni järgi.
+
 [![Taimekaitseseaduse muutmise seaduse eelnõu lugemised](docs/images/bill.webp)](https://www.riigivaade.me/eelnou/1fdf1be7-b35c-44bf-9ed8-ab5d309838fd)
 
-XIII, XIV ja XV koosseisu kõik eelnõud (`/eelnoud`), otsitavad pealkirja või numbri järgi (nt 919 SE) ja filtreeritavad koosseisu, menetluse seisu, liigi ja juhtivkomisjoni järgi. Eelnõu lehel on liik, menetlusetapp ja juhtivkomisjon ning lugemised ja arutelud koos hääletuste ja sõnavõttudega.
+Eelnõu lehel on liik, menetlusetapp ja juhtivkomisjon ning lugemised ja arutelud koos hääletuste ja sõnavõttudega.
 
 ### Fraktsioonid
 
@@ -56,8 +66,7 @@ Iga fraktsiooni liikmed koosseisude kaupa, kohad koalitsioonis ja opositsioonis,
 
 ### Lisaks
 
-- **Avaleht** (`/`): näidisteemad, sõnavõtud kuude kaupa, viimased istungid, kõige aktiivsemad kõnelejad ja kalender, kust saab avada mis tahes istungi.
-- **Andmed ja privaatsus** (`/andmed`): kes lehte haldab, mida külastajate kohta kogutakse, avaandmete allalaadimine ja erapooletuse põhimõtted. Metoodika on avatav igalt lehelt.
+- **Andmed ja privaatsus** (`/andmed`): kes lehte haldab, mida ja mis alusel külastajate kohta kogutakse ning avaandmete allalaadimised; erapooletuse osa lingib metoodikale, mis on avatav igalt lehelt.
 
 Andmed avaldatakse ka igakuise avaandmete väljalaskena [GitHub Releasesis](https://github.com/spaceminx/riigikogu-stenogram-search/releases) (vt [docs/open-data.md](docs/open-data.md)). Pildid tehakse käsuga `node scripts/capture_readme_screenshots.mjs`.
 
@@ -101,7 +110,7 @@ Tehniline dokumentatsioon on inglise keeles:
 
 ```text
 riigikogu-stenogram-search/
-├── .github/            # CI, paigalduse, live API kontrolli ja varu-andmetoru töövood; Dependabot
+├── .github/            # CI, paigalduse, live API kontrolli, töökindluse ja varu-andmetoru töövood; Dependabot
 ├── docs/               # Arenduse, käituse, andmete hoolduse, avaandmete ja API dokumentatsioon; README pildid
 ├── scripts/            # Andmetoru, allalaadijad, B2 sünkroniseerimine, parandused, väljalasked, varundus
 ├── src/
@@ -128,3 +137,5 @@ riigikogu-stenogram-search/
 ## Litsents
 
 Kood on [MIT litsentsi](LICENSE) all. Andmed ja kaustas `docs/images/` olevad pildid on [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/deed.et) litsentsi all, allikas: Riigikogu.
+
+Nimi „Riigivaade“ ja selle märk (ikoonid ja pildid kaustas `src/frontend/public/`: `mark.png`, `favicon.ico`, `apple-touch-icon.png`, `og-image.png`) ei kuulu MIT ega CC litsentsi alla. Koodi koopia või fork peab kasutama oma nime ja märki ega tohi esineda Riigivaatena.
