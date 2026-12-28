@@ -36,14 +36,13 @@ const VOTING_UUID = 'f00ae6f6-bc70-4be6-8e1f-9e000b5d4f0f'; // Taimekaitseseadus
 const DRAFT_UUID = '1fdf1be7-b35c-44bf-9ed8-ab5d309838fd'; // the same bill
 
 const SHOTS = [
+  { name: 'dashboard', path: '/', height: 900, ready: '.dashboard-grid .recharts-surface' },
   {
     name: 'search',
     path: '/otsing?q=eelarve',
     height: 940,
     ready: '.speeches-list .speech-card',
     async prepare(page) {
-      await page.getByRole('button', { name: 'Näita ajajoont' }).click();
-      await page.getByRole('button', { name: 'Näita kõnelejaid' }).click();
       await page.locator('.search-panels-grid .recharts-surface').first().waitFor();
       await page.locator('.speaker-item').first().waitFor();
     },
@@ -58,7 +57,8 @@ const SHOTS = [
     ready: '.attendance-table tbody tr',
   },
   { name: 'vote', path: `/haaletus/${VOTING_UUID}`, height: 900, ready: '.voting-factions-section' },
-  { name: 'bill', path: `/eelnou/${DRAFT_UUID}`, height: 800, ready: '.reading-card' },
+  { name: 'bills', path: '/eelnoud', height: 850, ready: '.drafts-list' },
+  { name: 'bill', path: `/eelnou/${DRAFT_UUID}`, height: 850, ready: '.reading-card' },
   { name: 'factions', path: '/fraktsioonid', height: 800, ready: '.faction-card' },
 ];
 
