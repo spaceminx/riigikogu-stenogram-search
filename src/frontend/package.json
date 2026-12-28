@@ -19,30 +19,30 @@
     "favicon-ico": "node scripts/build_favicon_ico.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/source-code-pro": "5.3.1",
-    "@fontsource-variable/source-sans-3": "5.3.1",
-    "@fontsource-variable/source-serif-4": "5.3.1",
-    "@vercel/functions": "3.12.1",
-    "lucide-react": "^1.88.0",
+    "@fontsource-variable/source-code-pro": "5.3.2",
+    "@fontsource-variable/source-sans-3": "5.3.2",
+    "@fontsource-variable/source-serif-4": "5.3.2",
+    "@vercel/functions": "4.0.5",
+    "lucide-react": "^1.94.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7",
+    "react-router-dom": "^7.18.8",
     "recharts": "^3.11.3",
     "swr": "^2.5.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "1.65.2",
-    "@types/react": "^19.3.3",
+    "@playwright/test": "1.66.1",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.15.0",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "react-is": "19.3.1",
-    "vite": "^8.4.1"
+    "vite": "^8.4.4"
   },
   "engines": {
     "node": "24.x"
