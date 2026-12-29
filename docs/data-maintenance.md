@@ -27,7 +27,7 @@ docker compose start backend
 ```
 
 ## Historical Data Backfill (`backfill_history.py`)
-To backfill rich metadata (`external_id`, `ems_id`, `speech_type`, `start_time`, `end_time`, `duration_seconds`) for historical sessions (2019–2026):
+To backfill rich metadata (`external_id`, `ems_id`, `speech_type`, `start_time`, `end_time`, `duration_seconds`) for historical sessions (2015–2026):
 1. Download all historical dataset files from B2:
    ```bash
    python scripts/download_from_b2.py --all
@@ -85,7 +85,7 @@ Exact sequence:
 
 > [!NOTE]
 > **Important deployment notes:**
-> - Until step 3 is completed, the daily pipeline only fetches the last 14 days.
+> - Until step 3 is completed, the daily pipeline only fetches the last 7 days (`RECORDS_REFRESH_DAYS` in `config.py`).
 > - **Execution timing:** Years 2019–2025 can be run at any time, as the server daily pipeline only downloads active-year files and does not overwrite older votes files in B2. Only the 2026 run (step 3) must not run around 07:00 server local time (when the server daily pipeline runs).
 > - **Fault tolerance:** The script saves checkpoints every 25 votes and handles interruptions (Ctrl-C / SIGTERM). If any year exits with code 1 (e.g. temporary API network error), re-run the command for that year — already saved votes are skipped and loading resumes from where it left off.
 > - **Estimated runtimes by year** (~5.1 s per vote):

@@ -10,7 +10,7 @@
 
 ## What's on the site
 
-Each screenshot opens the same page on the live site. The screenshots show data of the Riigikogu ([api.riigikogu.ee](https://api.riigikogu.ee), CC BY-SA 3.0) and are shared under the same licence; member photos are left out, because the Riigikogu photo terms do not allow passing on copies.
+Each screenshot opens the same page on the live site. The screenshots show data of the Riigikogu ([api.riigikogu.ee](https://api.riigikogu.ee), CC BY-SA 3.0) and are shared under the same licence.
 
 ### Dashboard
 
@@ -24,51 +24,21 @@ Archive totals, quick search filters, example topics, speeches per month, the la
 
 Searches base word forms (lemmas), so "eelarve" also finds "eelarvest". Words in one block must all occur, blocks are alternatives (`+ JA`, `+ VÕI`) and a multi-word block is an exact phrase. Filters: membership, faction, dates, speaker and speech type, optionally without the chair of the sitting or without compound words. Optional panels show mentions over time (day, week or month; count or share) and the members who mention the topic most. Every result opens in the context of its sitting; results download as CSV or JSON.
 
-### Sitting
+### Other pages
 
-[![The stenogram of the sitting of 26 October 2026](docs/images/sitting.webp)](https://www.riigivaade.me/istung/2026-10-26)
-
-The whole stenogram of a sitting in order, with its votes, the video of each speech and a link to the source. A single speech also has its own page with a permanent link (`/kone/<id>`).
-
-### Member
-
-[![The page of Lauri Hussar, Speaker of the Riigikogu](docs/images/member.webp)](https://www.riigivaade.me/saadik/64c0141f-371b-4520-8a50-09e65231f775)
-
-Activity and participation, speeches as a member, minister or chair, attendance and voting while in the coalition and in opposition, speeches per year, attendance per membership, how often the member voted with the faction majority (with the votes that differed) and the member's speeches.
-
-### Attendance
-
-[![Attendance per faction in the XV Riigikogu](docs/images/attendance.webp)](https://www.riigivaade.me/kohalolek?att_tab=factions)
-
-Registration in attendance checks and participation in votes per member or per faction, by membership, faction and role, optionally without question time.
-
-### Votes
-
-[![The final vote on the Plant Protection Act amendment](docs/images/vote.webp)](https://www.riigivaade.me/haaletus/f00ae6f6-bc70-4be6-8e1f-9e000b5d4f0f)
-
-Every plenary vote, searchable by title or bill and filterable by date and type. A vote shows the result, the result of each faction and every member's vote; secret votes show only the totals.
-
-### Bills
-
-[![Bills list with membership, status, type and committee filters](docs/images/bills.webp)](https://www.riigivaade.me/eelnoud)
-
-Every bill of the XIII, XIV and XV Riigikogu (`/eelnoud`), searchable by title or number (e.g. 919 SE) and filterable by membership, stage of proceedings, type and leading committee.
-
-[![The readings of the Plant Protection Act amendment](docs/images/bill.webp)](https://www.riigivaade.me/eelnou/1fdf1be7-b35c-44bf-9ed8-ab5d309838fd)
-
-A bill's page has its type, stage and leading committee, and its readings and debates with their votes and speeches.
-
-### Factions
-
-[![The factions of the XV Riigikogu](docs/images/factions.webp)](https://www.riigivaade.me/fraktsioonid)
-
-The members of each faction per membership, the seats in the coalition and in opposition, the chairs and vice-chairs, and the former members.
-
-### Also
-
+- **Sitting** (`/istung/<date>`) and **speech** (`/kone/<id>`): full stenogram in order, votes, video and permanent links.
+- **Member** (`/saadik/<uuid>`) and **members list** (`/saadikud`): speeches by role, attendance, faction alignment and faction history.
+- **Attendance** (`/kohalolek`): check-ins and vote participation per member or faction.
+- **Votes** (`/haaletused`, `/haaletus/<uuid>`): every plenary vote with faction and member breakdowns.
+- **Bills** (`/eelnoud`, `/eelnou/<uuid>`): searchable list of XIII–XV bills with stage, leading committee, readings and debates.
+- **Factions** (`/fraktsioonid`): coalition and opposition seats, chairs, vice-chairs and former members.
 - **Data and privacy** (`/andmed`): who runs the site, what is collected about visitors and on what grounds, and the open data downloads; its impartiality part links to the methodology, which is available from every page.
 
-The data is also published as a monthly open data release on [GitHub Releases](https://github.com/spaceminx/riigikogu-stenogram-search/releases) (see [docs/open-data.md](docs/open-data.md)). The screenshots are made with `node scripts/capture_readme_screenshots.mjs`.
+See screenshots of all views in [docs/views.md](docs/views.md).
+
+### Open data
+
+The data is also published as a monthly open data release on [GitHub Releases](https://github.com/spaceminx/riigikogu-stenogram-search/releases) (see [docs/open-data.md](docs/open-data.md)).
 
 ---
 
@@ -96,11 +66,13 @@ The data is also published as a monthly open data release on [GitHub Releases](h
 
 ## Documentation
 
+- [Site Views](docs/views.md): screenshots and descriptions of every page on the site
 - [Development](docs/development.md): running locally, tests, linting, Python dependency updates, E2E tests, live and upstream API checks
 - [Deployment & Operations](docs/operations.md): deploy, schema changes, server daily pipeline, cron, database backup
 - [Data Maintenance](docs/data-maintenance.md): database rebuild, history backfill, voting initial load, UUID repair, B2 sync
 - [Open Data](docs/open-data.md): building, publishing and the monthly release
 - [API](docs/api.md): key endpoints
+- [Design Decisions](docs/design/): short notes on technical choices (e.g. [0001-lemma-links.md](docs/design/0001-lemma-links.md))
 
 ---
 
@@ -109,7 +81,7 @@ The data is also published as a monthly open data release on [GitHub Releases](h
 ```text
 riigikogu-stenogram-search/
 ├── .github/            # CI, deploy, live API check, uptime and fallback pipeline workflows; Dependabot
-├── docs/               # Development, operations, data maintenance, open data and API docs; README screenshots
+├── docs/               # Views, dev/ops/maintenance/API docs, design notes and screenshots
 ├── scripts/            # Data pipeline, fetchers, B2 sync, repairs, releases, backup
 ├── src/
 │   ├── api/            # FastAPI app, routes, search and attendance queries

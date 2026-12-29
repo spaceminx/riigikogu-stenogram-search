@@ -111,7 +111,7 @@ npm run check:css-vars
 The frontend includes Playwright smoke tests that run against a mock API serving recorded fixtures:
 
 - Intercepts all API calls to `http://api.e2e.test` and responds from fixtures in `src/frontend/e2e/fixtures/`.
-- Verifies that all 10 core routes load without crashing (no ErrorBoundary trigger).
+- Verifies that all 13 core routes load without crashing (no ErrorBoundary trigger).
 - Verifies client-side navigation between routes without full page reload.
 - Verifies search pill logic (phrase quoting, `+JA`, `+VÕI`, removing pills, and 390px mobile responsiveness).
 - Verifies responsive layout on mobile viewport (no horizontal scrollbar / overflow).
