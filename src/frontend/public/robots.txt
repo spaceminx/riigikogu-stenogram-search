@@ -11,6 +11,10 @@ User-agent: serpstatbot
 User-agent: PetalBot
 Disallow: /
 
+# Aggressive AI crawlers
+User-agent: ExaSearchBot
+Disallow: /
+
 User-agent: *
 Allow: /
 Allow: /mark.png

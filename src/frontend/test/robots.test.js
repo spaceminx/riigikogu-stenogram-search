@@ -46,7 +46,7 @@ describe("robots.txt", () => {
   });
 
   it("blocks SEO crawlers and leaves AI assistants to the general rules", () => {
-    for (const name of ["AhrefsBot", "SemrushBot", "MJ12bot", "DotBot"]) {
+    for (const name of ["AhrefsBot", "SemrushBot", "MJ12bot", "DotBot", "ExaSearchBot"]) {
       assert.ok(blocksEverything(groupFor(name)), `${name} should be blocked`);
     }
     for (const name of ["GPTBot", "ClaudeBot", "PerplexityBot"]) {
